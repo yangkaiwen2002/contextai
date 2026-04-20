@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Knowledge Assistant</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header>
+    <div class="header-inner">
+      <span class="logo">&#128218;</span>
+      <div>
+        <h1>AI Knowledge Assistant</h1>
+        <p class="tagline">Upload documents &mdash; ask questions &mdash; get grounded answers</p>
+      </div>
+      <div id="healthBadge" class="badge badge--loading">Connecting&hellip;</div>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- Upload Panel -->
+    <section class="card" id="uploadCard">
+      <h2>&#128196; Upload Documents</h2>
+      <p class="hint">Accepted: <code>.txt</code>, <code>.md</code> &mdash; max 5 MB each</p>
+
+      <div class="drop-zone" id="dropZone">
+        <span class="drop-icon">&#8659;</span>
+        <span>Drag &amp; drop files here, or</span>
+        <label class="btn btn--secondary" for="fileInput">Browse files</label>
+        <input type="file" id="fileInput" accept=".txt,.md" multiple hidden />
+      </div>
+
+      <div id="fileList" class="file-list"></div>
+
+      <button class="btn btn--primary" id="uploadBtn" disabled>Upload selected files</button>
+      <div id="uploadStatus" class="status-msg" aria-live="polite"></div>
+    </section>
+
+    <!-- Query Panel -->
+    <section class="card" id="queryCard">
+      <h2>&#128269; Ask a Question</h2>
+      <p class="hint">Questions are answered strictly from your uploaded documents.</p>
+
+      <div class="query-row">
+        <input
+          type="text"
+          id="questionInput"
+          placeholder="e.g. What are the key findings about climate change?"
+          autocomplete="off"
+        />
+        <button class="btn btn--primary" id="askBtn">Ask</button>
+      </div>
+      <div class="query-options">
+        <label for="topK">Retrieve top</label>
+        <select id="topK">
+          <option value="3">3</option>
+          <option value="5" selected>5</option>
+          <option value="8">8</option>
+          <option value="10">10</option>
+        </select>
+        <span>chunks</span>
+      </div>
+
+      <div id="loadingIndicator" class="loading" hidden>
+        <span class="spinner"></span> Retrieving context and querying Claude&hellip;
+      </div>
+
+      <div id="answerPanel" hidden>
+        <div class="answer-block">
+          <div class="answer-header">
+            <span>Answer</span>
+            <span id="confidenceBadge" class="badge"></span>
+          </div>
+          <p id="answerText"></p>
+        </div>
+
+        <details class="collapsible" id="keyContextBlock">
+          <summary>Key context excerpt</summary>
+          <blockquote id="keyContextText"></blockquote>
+        </details>
+
+        <details class="collapsible" open id="sourcesBlock">
+          <summary>Sources</summary>
+          <ul id="sourcesList" class="sources-list"></ul>
+        </details>
+      </div>
+
+      <div id="queryError" class="error-msg" aria-live="polite" hidden></div>
+    </section>
+
+  </main>
+
+  <footer>
+    <p>AI Knowledge Assistant &mdash; powered by Claude &amp; TF-IDF retrieval</p>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

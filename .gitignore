@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Environment
+.env
+
+# Data (uploaded files and index — not committed)
+backend/data/documents/*
+backend/data/index/*
+!backend/data/documents/.gitkeep
+!backend/data/index/.gitkeep
+
+# OS
+.DS_Store
+Thumbs.db
