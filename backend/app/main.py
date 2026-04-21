@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-# Load .env before any service module imports so ANTHROPIC_API_KEY is available.
+# Load .env before service imports so ANTHROPIC_API_KEY is present.
 load_dotenv()
 
 from .models.schemas import HealthResponse
@@ -16,15 +16,17 @@ _store = Store()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Ensure data directories exist on startup.
-    _store  # instantiation already creates dirs
+    _store  # triggers directory creation on startup
     yield
 
 
 app = FastAPI(
-    title="AI Knowledge Assistant",
-    description="Upload documents, retrieve relevant context, and ask questions grounded in your knowledge base.",
-    version="1.0.0",
+    title="ContextAI",
+    description=(
+        "A lightweight AI system that retrieves and reasons over documents "
+        "to provide grounded, source-aware answers."
+    ),
+    version="2.0.0",
     lifespan=lifespan,
 )
 

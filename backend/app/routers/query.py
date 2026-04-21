@@ -14,23 +14,24 @@ _llm = LLMService()
 @router.post("/query", response_model=QueryResponse)
 async def query_documents(request: QueryRequest):
     """
-    Retrieve top-k relevant chunks via TF-IDF, then answer the question using Claude.
+    Retrieve top-k relevant chunks via TF-IDF, then generate a grounded
+    answer using Claude. Returns answer, sources, confidence, and key context.
     """
     chunks = _store.load_chunks()
     if not chunks:
         raise HTTPException(
             status_code=400,
-            detail="No documents have been uploaded yet. Please upload at least one document first.",
+            detail="No documents have been indexed yet. Upload at least one document first.",
         )
 
     retriever = Retriever(chunks)
-    retrieved = retriever.retrieve(request.question, top_k=request.top_k)
+    retrieved = retriever.retrieve(request.query, top_k=request.top_k)
 
     if not retrieved:
         raise HTTPException(
             status_code=404,
-            detail="No relevant chunks found for the given question.",
+            detail="No relevant chunks found for the given query.",
         )
 
-    result = _llm.answer(request.question, retrieved)
+    result = _llm.answer(request.query, retrieved)
     return QueryResponse(**result)

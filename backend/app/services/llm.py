@@ -9,15 +9,21 @@ from ..models.schemas import Chunk, Source
 
 _MODEL = "claude-sonnet-4-6"
 
-_SYSTEM_PROMPT = """You are an expert knowledge assistant. Your job is to answer questions \
-strictly based on the provided document context. If the answer cannot be found in the context, \
-say so clearly — do not hallucinate.
+# System prompt is static and cached across repeated API calls (prompt caching).
+_SYSTEM_PROMPT = """You are ContextAI, an expert document assistant. Your sole purpose is to answer questions based EXCLUSIVELY on the document context provided by the user.
 
-You MUST respond with valid JSON in exactly this structure (no markdown, no extra text):
+RULES:
+1. Answer ONLY using information present in the provided context. Do not use any outside knowledge or make assumptions beyond what the context states.
+2. If the answer cannot be found in the context, respond clearly: "I don't have enough information in the provided documents to answer that."
+3. Be direct and precise. Lead with the answer, then support it with evidence from the context.
+4. Use markdown formatting where it aids clarity: **bold** for key terms, bullet lists for multiple items, headers for structured answers.
+5. Never fabricate facts, citations, or details not present in the context.
+
+You MUST respond with valid JSON in exactly this structure (no markdown fences, no extra text):
 {
-  "answer": "<comprehensive answer based solely on context>",
-  "confidence": <float 0.0–1.0 reflecting how well the context supports the answer>,
-  "key_context": "<the single most relevant sentence or passage from context>"
+  "answer": "<your answer in markdown format>",
+  "confidence": <float 0.0–1.0 reflecting how directly the context supports the answer>,
+  "key_context": "<the single most relevant sentence or passage from the context that supports the answer>"
 }"""
 
 
@@ -32,24 +38,29 @@ class LLMService:
 
     def answer(self, question: str, retrieved: List[tuple[Chunk, float]]) -> dict:
         """
-        Call Claude with retrieved chunks as context.
-        Returns a dict with: answer, sources, confidence, key_context.
+        Build a grounded prompt from retrieved chunks, call Claude, and
+        return a structured dict with answer, sources, confidence, key_context.
         """
-        # Build numbered context block from top chunks.
+        # Build numbered, labelled context block.
         context_parts = []
-        for idx, (chunk, score) in enumerate(retrieved, start=1):
-            context_parts.append(
-                f"[{idx}] (source: {chunk.source_file})\n{chunk.text}"
-            )
+        for idx, (chunk, _score) in enumerate(retrieved, start=1):
+            context_parts.append(f"[{idx}] source: {chunk.source_file}\n{chunk.text}")
         context_block = "\n\n---\n\n".join(context_parts)
 
-        user_message = f"Context:\n\n{context_block}\n\nQuestion: {question}"
+        user_message = (
+            f"Context:\n"
+            f"{'─' * 60}\n"
+            f"{context_block}\n"
+            f"{'─' * 60}\n\n"
+            f"Question: {question}\n\n"
+            f"Answer ONLY based on the context above."
+        )
 
         response = self._client.messages.create(
             model=_MODEL,
             max_tokens=1024,
             system=[
-                # Cache the static system prompt across repeated calls.
+                # Ephemeral cache keeps the large system prompt warm across calls.
                 {
                     "type": "text",
                     "text": _SYSTEM_PROMPT,
@@ -62,14 +73,15 @@ class LLMService:
         raw = response.content[0].text.strip()
         parsed = self._parse_json(raw)
 
+        # Build Source objects with 1-based integer chunk_id for display.
         sources: List[Source] = [
             Source(
-                chunk_id=chunk.chunk_id,
-                source_file=chunk.source_file,
+                file=chunk.source_file,
+                chunk_id=idx,
                 text=chunk.text[:300] + ("…" if len(chunk.text) > 300 else ""),
                 score=round(score, 4),
             )
-            for chunk, score in retrieved
+            for idx, (chunk, score) in enumerate(retrieved, start=1)
         ]
 
         return {

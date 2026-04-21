@@ -1,6 +1,27 @@
+/* ContextAI — frontend logic
+ *
+ * No framework. Sections:
+ *   1. Config & state
+ *   2. Markdown renderer
+ *   3. Chat rendering
+ *   4. Health polling
+ *   5. Upload flow
+ *   6. Query flow
+ *   7. Input auto-resize & key bindings
+ */
+
+// ─── 1. Config & state ────────────────────────────────────
+
 const API = 'http://localhost:8000';
 
-// ── Helpers ────────────────────────────────────────────────
+let selectedFiles = [];     // files staged for upload
+let isThinking   = false;   // prevent concurrent queries
+
+// ─── 2. Minimal markdown renderer ────────────────────────
+//
+// Handles: headings, bold, italic, inline code, bullet lists,
+// ordered lists, and paragraphs. Escapes HTML before applying
+// patterns so AI output cannot inject arbitrary markup.
 
 function escapeHtml(str) {
   return String(str)
@@ -10,57 +31,239 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-function setVisible(el, visible) {
-  el.hidden = !visible;
+/** Convert inline markdown patterns in an already-escaped string. */
+function inlineMarkdown(escaped) {
+  return escaped
+    // inline code  — must come before bold/italic
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    // bold-italic
+    .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
+    // bold
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    // italic
+    .replace(/\*(.+?)\*/g, '<em>$1</em>');
 }
 
-function confidenceLabel(score) {
-  if (score >= 0.7) return { label: `${Math.round(score * 100)}% confidence`, cls: 'badge--high' };
-  if (score >= 0.4) return { label: `${Math.round(score * 100)}% confidence`, cls: 'badge--medium' };
-  return { label: `${Math.round(score * 100)}% confidence`, cls: 'badge--low' };
+/**
+ * Render markdown text to an HTML string.
+ * Splits on double newlines to find block-level elements, then
+ * processes inline patterns per block.
+ */
+function renderMarkdown(raw) {
+  const paragraphs = raw.split(/\n{2,}/);
+
+  const blocks = paragraphs.map(para => {
+    const trimmed = para.trim();
+    if (!trimmed) return '';
+
+    const lines = trimmed.split('\n');
+
+    // Headings
+    if (lines.length === 1) {
+      if (trimmed.startsWith('### ')) return `<h4>${inlineMarkdown(escapeHtml(trimmed.slice(4)))}</h4>`;
+      if (trimmed.startsWith('## '))  return `<h3>${inlineMarkdown(escapeHtml(trimmed.slice(3)))}</h3>`;
+      if (trimmed.startsWith('# '))   return `<h2>${inlineMarkdown(escapeHtml(trimmed.slice(2)))}</h2>`;
+    }
+
+    // Unordered list — every line starts with "- " or "* "
+    if (lines.every(l => /^[-*]\s/.test(l))) {
+      const items = lines
+        .map(l => `<li>${inlineMarkdown(escapeHtml(l.replace(/^[-*]\s/, '')))}</li>`)
+        .join('');
+      return `<ul>${items}</ul>`;
+    }
+
+    // Ordered list — every line starts with "N. "
+    if (lines.every(l => /^\d+\.\s/.test(l))) {
+      const items = lines
+        .map(l => `<li>${inlineMarkdown(escapeHtml(l.replace(/^\d+\.\s/, '')))}</li>`)
+        .join('');
+      return `<ol>${items}</ol>`;
+    }
+
+    // Mixed block: join lines with <br>, apply inline markdown
+    const html = lines.map(l => inlineMarkdown(escapeHtml(l))).join('<br>');
+    return `<p>${html}</p>`;
+  });
+
+  return blocks.join('');
 }
 
-// ── Health check ───────────────────────────────────────────
+// ─── 3. Chat rendering ────────────────────────────────────
+
+const chatMessages = document.getElementById('chatMessages');
+const emptyState   = document.getElementById('emptyState');
+
+/** Remove the empty state once the first message appears. */
+function hideEmptyState() {
+  if (emptyState) {
+    emptyState.remove();
+  }
+}
+
+/**
+ * Append a user message bubble to the chat.
+ * @param {string} text  Plain text from the input box.
+ */
+function appendUserMessage(text) {
+  hideEmptyState();
+
+  const row = document.createElement('div');
+  row.className = 'message message--user';
+  row.innerHTML = `
+    <div class="msg-avatar">You</div>
+    <div class="msg-body">
+      <div class="msg-bubble">${escapeHtml(text)}</div>
+    </div>
+  `;
+  chatMessages.appendChild(row);
+  scrollToBottom();
+  return row;
+}
+
+/**
+ * Append a temporary "Thinking…" bubble.
+ * Returns the element so it can be replaced later.
+ */
+function appendThinkingBubble() {
+  hideEmptyState();
+
+  const row = document.createElement('div');
+  row.className = 'message message--ai';
+  row.id = 'thinkingBubble';
+  row.innerHTML = `
+    <div class="msg-avatar">C</div>
+    <div class="msg-body">
+      <div class="msg-bubble">
+        <span class="thinking-dots">
+          <span></span><span></span><span></span>
+        </span>
+      </div>
+    </div>
+  `;
+  chatMessages.appendChild(row);
+  scrollToBottom();
+  return row;
+}
+
+/**
+ * Replace the thinking bubble with the real AI response.
+ * @param {object} data  API response: { answer, sources, confidence, key_context }
+ */
+function replaceThinkingWithAnswer(data) {
+  const thinking = document.getElementById('thinkingBubble');
+  if (thinking) thinking.remove();
+
+  const row = document.createElement('div');
+  row.className = 'message message--ai';
+
+  // Render answer as markdown
+  const answerHtml = renderMarkdown(data.answer || '');
+
+  // Build sources HTML
+  let sourcesHtml = '';
+  if (data.sources && data.sources.length > 0) {
+    // Deduplicate by file name for the pill display, but still show all chunks.
+    const pills = data.sources
+      .map(s => `<li><span class="source-tag">${escapeHtml(s.file)} · chunk&nbsp;${s.chunk_id}</span></li>`)
+      .join('');
+    sourcesHtml = `
+      <div class="msg-sources">
+        <strong>Sources</strong>
+        <ul>${pills}</ul>
+      </div>
+    `;
+  }
+
+  row.innerHTML = `
+    <div class="msg-avatar">C</div>
+    <div class="msg-body">
+      <div class="msg-bubble">${answerHtml}</div>
+      ${sourcesHtml}
+    </div>
+  `;
+  chatMessages.appendChild(row);
+  scrollToBottom();
+}
+
+/**
+ * Append an error message styled as a system notice.
+ * @param {string} message  Error description.
+ */
+function appendErrorMessage(message) {
+  const thinking = document.getElementById('thinkingBubble');
+  if (thinking) thinking.remove();
+
+  const row = document.createElement('div');
+  row.className = 'message message--ai';
+  row.innerHTML = `
+    <div class="msg-avatar" style="background:#374151">!</div>
+    <div class="msg-body">
+      <div class="msg-bubble" style="border-color:#fecaca;color:#dc2626">
+        ${escapeHtml(message)}
+      </div>
+    </div>
+  `;
+  chatMessages.appendChild(row);
+  scrollToBottom();
+}
+
+function scrollToBottom() {
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+// ─── 4. Health polling ────────────────────────────────────
+
+const connDot  = document.getElementById('connDot');
+const connText = document.getElementById('connText');
+const statDocs   = document.getElementById('statDocs');
+const statChunks = document.getElementById('statChunks');
 
 async function checkHealth() {
-  const badge = document.getElementById('healthBadge');
   try {
-    const res = await fetch(`${API}/health`);
-    if (!res.ok) throw new Error('Non-OK response');
+    const res  = await fetch(`${API}/health`);
     const data = await res.json();
-    badge.textContent = `✓ ${data.documents_indexed} docs · ${data.total_chunks} chunks`;
-    badge.className = 'badge badge--healthy';
+
+    connDot.className  = 'conn-dot online';
+    connText.textContent = 'Connected';
+    statDocs.textContent   = data.documents_indexed;
+    statChunks.textContent = data.total_chunks;
   } catch {
-    badge.textContent = '✗ Backend offline';
-    badge.className = 'badge badge--error';
+    connDot.className  = 'conn-dot offline';
+    connText.textContent = 'Backend offline';
+    statDocs.textContent   = '—';
+    statChunks.textContent = '—';
   }
 }
 
 checkHealth();
-setInterval(checkHealth, 15000);
+setInterval(checkHealth, 12000);
 
-// ── File selection & drag-drop ──────────────────────────────
+// ─── 5. Upload flow ───────────────────────────────────────
 
-const fileInput  = document.getElementById('fileInput');
-const dropZone   = document.getElementById('dropZone');
-const fileList   = document.getElementById('fileList');
-const uploadBtn  = document.getElementById('uploadBtn');
-let selectedFiles = [];
+const fileInput   = document.getElementById('fileInput');
+const dropZone    = document.getElementById('dropZone');
+const fileList    = document.getElementById('fileList');
+const uploadBtn   = document.getElementById('uploadBtn');
+const uploadStatus = document.getElementById('uploadStatus');
 
 function renderFileList() {
   fileList.innerHTML = '';
   selectedFiles.forEach((file, idx) => {
-    const pill = document.createElement('span');
+    const pill = document.createElement('div');
     pill.className = 'file-pill';
-    pill.innerHTML = `${escapeHtml(file.name)}<button aria-label="Remove ${escapeHtml(file.name)}" data-idx="${idx}">&times;</button>`;
+    pill.innerHTML = `
+      <span title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</span>
+      <button aria-label="Remove ${escapeHtml(file.name)}" data-idx="${idx}">&times;</button>
+    `;
     fileList.appendChild(pill);
   });
   uploadBtn.disabled = selectedFiles.length === 0;
 }
 
-function addFiles(newFiles) {
-  for (const f of newFiles) {
-    if (!selectedFiles.find(existing => existing.name === f.name)) {
+function addFiles(files) {
+  for (const f of files) {
+    if (!selectedFiles.find(e => e.name === f.name)) {
       selectedFiles.push(f);
     }
   }
@@ -91,36 +294,32 @@ dropZone.addEventListener('dragover', e => {
 dropZone.addEventListener('drop', e => {
   e.preventDefault();
   dropZone.classList.remove('drag-over');
-  addFiles(Array.from(e.dataTransfer.files).filter(f => f.name.match(/\.(txt|md)$/i)));
+  addFiles(
+    Array.from(e.dataTransfer.files).filter(f => /\.(txt|md)$/i.test(f.name))
+  );
 });
-
-// ── Upload ──────────────────────────────────────────────────
-
-const uploadStatus = document.getElementById('uploadStatus');
 
 uploadBtn.addEventListener('click', async () => {
   if (!selectedFiles.length) return;
-  uploadBtn.disabled = true;
+
+  uploadBtn.disabled  = true;
+  uploadStatus.className = 'upload-status';
   uploadStatus.textContent = `Uploading ${selectedFiles.length} file(s)…`;
-  uploadStatus.className = 'status-msg';
 
-  const results = await Promise.allSettled(
-    selectedFiles.map(file => uploadFile(file))
-  );
+  const results = await Promise.allSettled(selectedFiles.map(uploadFile));
+  const ok   = results.filter(r => r.status === 'fulfilled').map(r => r.value);
+  const fail = results.filter(r => r.status === 'rejected').map(r => r.reason);
 
-  const succeeded = results.filter(r => r.status === 'fulfilled').map(r => r.value);
-  const failed    = results.filter(r => r.status === 'rejected').map(r => r.reason);
-
-  if (failed.length === 0) {
-    uploadStatus.textContent = succeeded.map(r => `✓ ${r.filename}: ${r.chunks_created} chunks`).join('  ');
-    uploadStatus.className = 'status-msg success';
+  if (fail.length === 0) {
+    uploadStatus.className   = 'upload-status ok';
+    uploadStatus.textContent = ok.map(r => `✓ ${r.filename} (${r.chunks_created} chunks)`).join('  ');
     selectedFiles = [];
     renderFileList();
   } else {
-    const okMsg  = succeeded.length ? succeeded.map(r => `✓ ${r.filename}`).join(', ') + '  ' : '';
-    const errMsg = failed.map(e => `✗ ${e}`).join('  ');
-    uploadStatus.textContent = okMsg + errMsg;
-    uploadStatus.className = 'status-msg error';
+    uploadStatus.className   = 'upload-status err';
+    uploadStatus.textContent =
+      ok.map(r => `✓ ${r.filename}`).join(' ') + '  ' +
+      fail.map(e => `✗ ${e}`).join('  ');
   }
 
   uploadBtn.disabled = selectedFiles.length === 0;
@@ -130,109 +329,67 @@ uploadBtn.addEventListener('click', async () => {
 async function uploadFile(file) {
   const fd = new FormData();
   fd.append('file', file);
-  const res = await fetch(`${API}/api/upload`, { method: 'POST', body: fd });
+  const res  = await fetch(`${API}/api/upload`, { method: 'POST', body: fd });
   const data = await res.json();
   if (!res.ok) throw `${file.name}: ${data.detail || res.statusText}`;
   return data;
 }
 
-// ── Query ───────────────────────────────────────────────────
+// ─── 6. Query flow ────────────────────────────────────────
 
-const questionInput    = document.getElementById('questionInput');
-const askBtn           = document.getElementById('askBtn');
-const loadingIndicator = document.getElementById('loadingIndicator');
-const answerPanel      = document.getElementById('answerPanel');
-const queryError       = document.getElementById('queryError');
+const queryInput = document.getElementById('queryInput');
+const sendBtn    = document.getElementById('sendBtn');
 
-async function runQuery() {
-  const question = questionInput.value.trim();
-  if (!question) {
-    questionInput.focus();
-    return;
-  }
+async function sendMessage() {
+  const text = queryInput.value.trim();
+  if (!text || isThinking) return;
 
-  const topK = Number(document.getElementById('topK').value);
+  // Optimistically clear input and show user message.
+  queryInput.value = '';
+  autoResizeTextarea();
+  appendUserMessage(text);
 
-  setVisible(answerPanel, false);
-  setVisible(queryError, false);
-  setVisible(loadingIndicator, true);
-  askBtn.disabled = true;
+  isThinking     = true;
+  sendBtn.disabled = true;
+  appendThinkingBubble();
 
   try {
     const res = await fetch(`${API}/api/query`, {
-      method: 'POST',
+      method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, top_k: topK }),
+      body:    JSON.stringify({ query: text, top_k: 5 }),
     });
 
     const data = await res.json();
-    setVisible(loadingIndicator, false);
 
     if (!res.ok) {
-      queryError.textContent = data.detail || `Error ${res.status}`;
-      setVisible(queryError, true);
-      return;
+      appendErrorMessage(data.detail || `Error ${res.status}: ${res.statusText}`);
+    } else {
+      replaceThinkingWithAnswer(data);
     }
-
-    renderAnswer(data);
-    setVisible(answerPanel, true);
   } catch (err) {
-    setVisible(loadingIndicator, false);
-    queryError.textContent = `Network error: ${err.message}`;
-    setVisible(queryError, true);
+    appendErrorMessage(`Could not reach the backend. Is it running? (${err.message})`);
   } finally {
-    askBtn.disabled = false;
+    isThinking      = false;
+    sendBtn.disabled  = false;
+    queryInput.focus();
   }
 }
 
-function renderAnswer(data) {
-  // Answer text
-  document.getElementById('answerText').textContent = data.answer;
+sendBtn.addEventListener('click', sendMessage);
 
-  // Confidence badge
-  const conf = confidenceLabel(data.confidence);
-  const badge = document.getElementById('confidenceBadge');
-  badge.textContent = conf.label;
-  badge.className = `badge ${conf.cls}`;
+// ─── 7. Input auto-resize & key bindings ──────────────────
 
-  // Key context
-  const kc = (data.key_context || '').trim();
-  const kcBlock = document.getElementById('keyContextBlock');
-  if (kc) {
-    document.getElementById('keyContextText').textContent = kc;
-    setVisible(kcBlock, true);
-  } else {
-    setVisible(kcBlock, false);
-  }
-
-  // Sources
-  const list = document.getElementById('sourcesList');
-  list.innerHTML = '';
-  if (data.sources && data.sources.length) {
-    data.sources.forEach(src => {
-      const li = document.createElement('li');
-      li.className = 'source-item';
-      li.innerHTML = `
-        <div class="source-meta">
-          <span class="source-file">${escapeHtml(src.source_file)}</span>
-          <span class="source-score">score ${src.score.toFixed(3)}</span>
-          <span class="source-score">${escapeHtml(src.chunk_id.slice(0, 8))}&hellip;</span>
-        </div>
-        <div class="source-text">${escapeHtml(src.text)}</div>
-      `;
-      list.appendChild(li);
-    });
-    setVisible(document.getElementById('sourcesBlock'), true);
-  } else {
-    setVisible(document.getElementById('sourcesBlock'), false);
-  }
+function autoResizeTextarea() {
+  queryInput.style.height = 'auto';
+  queryInput.style.height = Math.min(queryInput.scrollHeight, 160) + 'px';
 }
 
-askBtn.addEventListener('click', runQuery);
+queryInput.addEventListener('input', autoResizeTextarea);
 
-questionInput.addEventListener('keydown', e => {
+queryInput.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
-    runQuery();
+    sendMessage();
   }
 });

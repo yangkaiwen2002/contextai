@@ -3,100 +3,95 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Knowledge Assistant</title>
+  <title>ContextAI</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+<div class="app">
 
-  <header>
-    <div class="header-inner">
-      <span class="logo">&#128218;</span>
+  <!-- ── Sidebar ──────────────────────────────────────────── -->
+  <aside class="sidebar">
+
+    <div class="sidebar-brand">
+      <span class="sidebar-logo">&#11041;</span>
       <div>
-        <h1>AI Knowledge Assistant</h1>
-        <p class="tagline">Upload documents &mdash; ask questions &mdash; get grounded answers</p>
+        <div class="sidebar-name">ContextAI</div>
+        <div class="sidebar-tagline">Retrieval-augmented answers</div>
       </div>
-      <div id="healthBadge" class="badge badge--loading">Connecting&hellip;</div>
     </div>
-  </header>
 
-  <main>
-
-    <!-- Upload Panel -->
-    <section class="card" id="uploadCard">
-      <h2>&#128196; Upload Documents</h2>
-      <p class="hint">Accepted: <code>.txt</code>, <code>.md</code> &mdash; max 5 MB each</p>
+    <div class="sidebar-section">
+      <div class="sidebar-section-label">Knowledge Base</div>
 
       <div class="drop-zone" id="dropZone">
-        <span class="drop-icon">&#8659;</span>
-        <span>Drag &amp; drop files here, or</span>
-        <label class="btn btn--secondary" for="fileInput">Browse files</label>
+        <span class="drop-arrow">&#8679;</span>
+        <span class="drop-text">Drop <code>.txt</code> or <code>.md</code> files here</span>
+        <label class="btn-browse" for="fileInput">Browse</label>
         <input type="file" id="fileInput" accept=".txt,.md" multiple hidden />
       </div>
 
       <div id="fileList" class="file-list"></div>
 
-      <button class="btn btn--primary" id="uploadBtn" disabled>Upload selected files</button>
-      <div id="uploadStatus" class="status-msg" aria-live="polite"></div>
-    </section>
+      <button class="btn-upload" id="uploadBtn" disabled>Upload files</button>
+      <div id="uploadStatus" class="upload-status" aria-live="polite"></div>
+    </div>
 
-    <!-- Query Panel -->
-    <section class="card" id="queryCard">
-      <h2>&#128269; Ask a Question</h2>
-      <p class="hint">Questions are answered strictly from your uploaded documents.</p>
-
-      <div class="query-row">
-        <input
-          type="text"
-          id="questionInput"
-          placeholder="e.g. What are the key findings about climate change?"
-          autocomplete="off"
-        />
-        <button class="btn btn--primary" id="askBtn">Ask</button>
-      </div>
-      <div class="query-options">
-        <label for="topK">Retrieve top</label>
-        <select id="topK">
-          <option value="3">3</option>
-          <option value="5" selected>5</option>
-          <option value="8">8</option>
-          <option value="10">10</option>
-        </select>
-        <span>chunks</span>
-      </div>
-
-      <div id="loadingIndicator" class="loading" hidden>
-        <span class="spinner"></span> Retrieving context and querying Claude&hellip;
-      </div>
-
-      <div id="answerPanel" hidden>
-        <div class="answer-block">
-          <div class="answer-header">
-            <span>Answer</span>
-            <span id="confidenceBadge" class="badge"></span>
-          </div>
-          <p id="answerText"></p>
+    <div class="sidebar-section">
+      <div class="sidebar-section-label">Index</div>
+      <div class="stats-grid" id="statsGrid">
+        <div class="stat-item">
+          <span class="stat-value" id="statDocs">—</span>
+          <span class="stat-label">documents</span>
         </div>
-
-        <details class="collapsible" id="keyContextBlock">
-          <summary>Key context excerpt</summary>
-          <blockquote id="keyContextText"></blockquote>
-        </details>
-
-        <details class="collapsible" open id="sourcesBlock">
-          <summary>Sources</summary>
-          <ul id="sourcesList" class="sources-list"></ul>
-        </details>
+        <div class="stat-item">
+          <span class="stat-value" id="statChunks">—</span>
+          <span class="stat-label">chunks</span>
+        </div>
       </div>
+    </div>
 
-      <div id="queryError" class="error-msg" aria-live="polite" hidden></div>
-    </section>
+    <div class="sidebar-footer">
+      <span class="conn-dot" id="connDot"></span>
+      <span class="conn-text" id="connText">Connecting&hellip;</span>
+    </div>
 
-  </main>
+  </aside>
 
-  <footer>
-    <p>AI Knowledge Assistant &mdash; powered by Claude &amp; TF-IDF retrieval</p>
-  </footer>
+  <!-- ── Chat area ─────────────────────────────────────────── -->
+  <div class="chat-pane">
 
-  <script src="script.js"></script>
+    <div class="chat-messages" id="chatMessages">
+      <!-- Empty state shown before first message -->
+      <div class="empty-state" id="emptyState">
+        <div class="empty-icon">&#11041;</div>
+        <h2>Ask anything about your documents</h2>
+        <p>Upload knowledge documents in the sidebar, then ask questions grounded in your knowledge base. Every answer cites its sources.</p>
+      </div>
+    </div>
+
+    <div class="chat-input-bar">
+      <div class="input-wrapper">
+        <textarea
+          id="queryInput"
+          placeholder="Ask a question about your documents…"
+          rows="1"
+          autocomplete="off"
+          spellcheck="true"
+        ></textarea>
+        <button class="btn-send" id="sendBtn" aria-label="Send message">
+          <!-- Send arrow SVG -->
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"/>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+          </svg>
+        </button>
+      </div>
+      <div class="input-hint">Enter&nbsp;to&nbsp;send &nbsp;&middot;&nbsp; Shift+Enter&nbsp;for&nbsp;new&nbsp;line</div>
+    </div>
+
+  </div>
+</div>
+
+<script src="script.js"></script>
 </body>
 </html>
