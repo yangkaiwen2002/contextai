@@ -1,13 +1,16 @@
-from fastapi import APIRouter, HTTPException, UploadFile, File
+from __future__ import annotations
+
+from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from ..models.schemas import UploadResponse
-from ..services.chunker import Chunker
+from ..pipeline.embedder import get_embedder
+from ..pipeline.ingestor import Ingestor
 from ..services.store import Store
 
 router = APIRouter()
 
 _store = Store()
-_chunker = Chunker()
+_ingestor = Ingestor(store=_store, embedder=get_embedder())
 
 _ALLOWED_EXTENSIONS = {".txt", ".md"}
 _MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
@@ -15,34 +18,30 @@ _MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
 
 @router.post("/upload", response_model=UploadResponse)
 async def upload_document(file: UploadFile = File(...)):
-    """Upload a .txt or .md document, chunk it, and add chunks to the local index."""
-    suffix = "." + file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+    """Ingest a .txt or .md document: chunk → embed → store."""
+    suffix = ("." + file.filename.rsplit(".", 1)[-1].lower()) if "." in file.filename else ""
     if suffix not in _ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
             detail=f"Unsupported file type '{suffix}'. Only .txt and .md are accepted.",
         )
 
-    content = await file.read()
-    if len(content) > _MAX_FILE_SIZE:
+    raw = await file.read()
+    if len(raw) > _MAX_FILE_SIZE:
         raise HTTPException(status_code=413, detail="File exceeds the 5 MB limit.")
-    if not content.strip():
+    if not raw.strip():
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     try:
-        text = content.decode("utf-8")
+        text = raw.decode("utf-8")
     except UnicodeDecodeError:
         raise HTTPException(status_code=400, detail="File must be valid UTF-8 text.")
 
-    # Remove any existing chunks for this file before re-indexing.
-    _store.remove_chunks_for_file(file.filename)
-    _store.save_document(file.filename, content)
-
-    chunks = _chunker.chunk_document(text, file.filename)
-    _store.append_chunks(chunks)
+    _store.save_document(file.filename, raw)
+    chunks = _ingestor.ingest(file.filename, text)
 
     return UploadResponse(
         filename=file.filename,
         chunks_created=len(chunks),
-        message=f"'{file.filename}' uploaded and indexed into {len(chunks)} chunks.",
+        message=f"'{file.filename}' indexed into {len(chunks)} chunks with embeddings.",
     )

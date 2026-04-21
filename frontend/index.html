@@ -3,51 +3,54 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ContextAI</title>
+  <title>ContextAI — Debug Console</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
 <div class="app">
 
-  <!-- ── Sidebar ──────────────────────────────────────────── -->
+  <!-- ── Sidebar ───────────────────────────────────────────── -->
   <aside class="sidebar">
 
     <div class="sidebar-brand">
       <span class="sidebar-logo">&#11041;</span>
       <div>
         <div class="sidebar-name">ContextAI</div>
-        <div class="sidebar-tagline">Retrieval-augmented answers</div>
+        <div class="sidebar-tagline">Debug Console</div>
       </div>
     </div>
 
     <div class="sidebar-section">
       <div class="sidebar-section-label">Knowledge Base</div>
-
       <div class="drop-zone" id="dropZone">
         <span class="drop-arrow">&#8679;</span>
-        <span class="drop-text">Drop <code>.txt</code> or <code>.md</code> files here</span>
+        <span class="drop-text">Drop <code>.txt</code> or <code>.md</code></span>
         <label class="btn-browse" for="fileInput">Browse</label>
         <input type="file" id="fileInput" accept=".txt,.md" multiple hidden />
       </div>
-
       <div id="fileList" class="file-list"></div>
-
       <button class="btn-upload" id="uploadBtn" disabled>Upload files</button>
       <div id="uploadStatus" class="upload-status" aria-live="polite"></div>
     </div>
 
     <div class="sidebar-section">
       <div class="sidebar-section-label">Index</div>
-      <div class="stats-grid" id="statsGrid">
+      <div class="stats-grid">
         <div class="stat-item">
           <span class="stat-value" id="statDocs">—</span>
-          <span class="stat-label">documents</span>
+          <span class="stat-label">docs</span>
         </div>
         <div class="stat-item">
           <span class="stat-value" id="statChunks">—</span>
           <span class="stat-label">chunks</span>
         </div>
       </div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-section-label">Session</div>
+      <div id="sessionInfo" class="session-info">No session</div>
+      <button class="btn-session" id="sessionBtn">Start session</button>
     </div>
 
     <div class="sidebar-footer">
@@ -57,41 +60,117 @@
 
   </aside>
 
-  <!-- ── Chat area ─────────────────────────────────────────── -->
-  <div class="chat-pane">
+  <!-- ── Inspector pane ────────────────────────────────────── -->
+  <div class="inspector-pane">
 
-    <div class="chat-messages" id="chatMessages">
-      <!-- Empty state shown before first message -->
+    <!-- Query panel -->
+    <div class="query-panel">
+      <div class="query-panel-inner">
+        <div class="query-label">QUERY</div>
+        <div class="query-input-row">
+          <textarea
+            id="queryInput"
+            placeholder="e.g. What are the main conclusions of this document?"
+            rows="1"
+            autocomplete="off"
+            spellcheck="true"
+          ></textarea>
+          <button class="btn-run" id="runBtn" aria-label="Run query">
+            <svg viewBox="0 0 16 16" fill="currentColor">
+              <path d="M3 2.5l10 5.5-10 5.5V2.5z"/>
+            </svg>
+            Run
+          </button>
+        </div>
+        <div class="query-hint">Enter to run &middot; Shift+Enter for newline</div>
+      </div>
+    </div>
+
+    <!-- Scroll area for results -->
+    <div class="results-scroll">
+
+      <!-- Empty state -->
       <div class="empty-state" id="emptyState">
         <div class="empty-icon">&#11041;</div>
-        <h2>Ask anything about your documents</h2>
-        <p>Upload knowledge documents in the sidebar, then ask questions grounded in your knowledge base. Every answer cites its sources.</p>
+        <h2>AI Retrieval &amp; Reasoning Inspector</h2>
+        <p>Upload documents in the sidebar, then run a query to inspect every step:<br>
+        retrieval candidates &middot; decision scores &middot; agent iterations &middot; confidence breakdown</p>
       </div>
-    </div>
 
-    <div class="chat-input-bar">
-      <div class="input-wrapper">
-        <textarea
-          id="queryInput"
-          placeholder="Ask a question about your documents…"
-          rows="1"
-          autocomplete="off"
-          spellcheck="true"
-        ></textarea>
-        <button class="btn-send" id="sendBtn" aria-label="Send message">
-          <!-- Send arrow SVG -->
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="22" y1="2" x2="11" y2="13"/>
-            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-          </svg>
-        </button>
+      <!-- Loading state -->
+      <div class="loading-state hidden" id="loadingState">
+        <div class="loading-ring"></div>
+        <span>Agent reasoning&hellip;</span>
       </div>
-      <div class="input-hint">Enter&nbsp;to&nbsp;send &nbsp;&middot;&nbsp; Shift+Enter&nbsp;for&nbsp;new&nbsp;line</div>
-    </div>
 
-  </div>
-</div>
+      <!-- Results area (populated by JS) -->
+      <div class="results-area hidden" id="resultsArea">
 
+        <!-- Row 1: Answer (left 60%) + right column (40%) -->
+        <div class="results-grid">
+
+          <section class="panel panel--answer" id="answerPanel">
+            <div class="panel-header">
+              <span class="panel-label">FINAL ANSWER</span>
+              <div class="panel-badges" id="answerBadges"></div>
+            </div>
+            <div class="panel-body" id="answerBody"></div>
+          </section>
+
+          <div class="panel-stack">
+
+            <section class="panel panel--confidence" id="confidencePanel">
+              <div class="panel-header">
+                <span class="panel-label">CONFIDENCE</span>
+              </div>
+              <div class="panel-body" id="confidenceBody"></div>
+            </section>
+
+            <section class="panel panel--timeline" id="timelinePanel">
+              <div class="panel-header">
+                <span class="panel-label">AGENT TIMELINE</span>
+                <span class="panel-meta" id="timelineMeta"></span>
+              </div>
+              <div class="panel-body" id="timelineBody"></div>
+            </section>
+
+          </div>
+        </div>
+
+        <!-- Row 2: Retrieval candidates -->
+        <section class="panel" id="retrievalPanel">
+          <div class="panel-header">
+            <span class="panel-label">RETRIEVAL CANDIDATES</span>
+            <span class="panel-meta" id="retrievalMeta"></span>
+          </div>
+          <div class="panel-body" id="retrievalBody"></div>
+        </section>
+
+        <!-- Row 3: Decision engine -->
+        <section class="panel" id="decisionPanel">
+          <div class="panel-header">
+            <span class="panel-label">DECISION ENGINE</span>
+            <span class="panel-meta">reranked · multi-signal scoring</span>
+          </div>
+          <div class="panel-body" id="decisionBody"></div>
+        </section>
+
+        <!-- Row 4: Raw trace (collapsible) -->
+        <details class="panel panel--trace" id="tracePanel">
+          <summary class="panel-header panel-header--summary">
+            <span class="panel-label">RAW REASONING TRACE</span>
+            <span class="panel-meta">click to expand</span>
+          </summary>
+          <div class="panel-body">
+            <pre class="trace-pre" id="traceBody"></pre>
+          </div>
+        </details>
+
+      </div><!-- /results-area -->
+    </div><!-- /results-scroll -->
+  </div><!-- /inspector-pane -->
+
+</div><!-- /app -->
 <script src="script.js"></script>
 </body>
 </html>
