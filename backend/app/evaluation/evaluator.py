@@ -53,7 +53,7 @@ class Evaluator:
             return {"total_queries": 0}
 
         lines = self._log_path.read_text(encoding="utf-8").splitlines()
-        traces = [json.loads(l) for l in lines if l.strip()]
+        traces = [json.loads(line) for line in lines if line.strip()]
 
         if not traces:
             return {"total_queries": 0}

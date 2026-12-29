@@ -19,3 +19,14 @@ backend/data/index/*
 # OS
 .DS_Store
 Thumbs.db
+
+.env.*
+!.env.example
+.runtime/
+*.gguf
+*.safetensors
+backend/data/memory/
+backend/data/logs/
+backend/data/*.sqlite*
+.pytest_cache/
+.ruff_cache/

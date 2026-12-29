@@ -1,0 +1,122 @@
+[
+  {
+    "id": "lease-bj",
+    "title": "海棠公寓租赁合同.md",
+    "topic": "lease",
+    "scope": "BJ",
+    "text": "# 住房租赁合同\n房屋坐落：北京市朝阳区海棠里 7 号楼 302 室\n出租方：青岚住房租赁有限公司（承租后转租）\n租期：2026 年 1 月 1 日至 2026 年 12 月 31 日。仅作住宅使用。\n\n## 租金与押金\n月租金 6,800 元，按季支付。承租方交付押金 6,800 元，存入押金托管账户。\n合同期满或解除后，出租方在承租人返还住房后 3 个工作日内退还剩余押金。可抵扣欠付租金及经双方确认的损坏修复费用。\n\n## 退房交接\n交还全部钥匙和门卡，记录水电表读数。双方在交接单上确认房屋状况，各留一份。\n\n虚构合同，仅供演示。",
+    "questions": [
+      "押金是多少，退房后多久退还？",
+      "如果有扣款，企业要提供什么明细？",
+      "租赁合同应在多久内备案？"
+    ]
+  },
+  {
+    "id": "lease-ca",
+    "title": "Cedar Grove Lease.md",
+    "topic": "lease",
+    "scope": "CA",
+    "text": "# Residential lease agreement\nPremises: 74 Cedar Grove Lane, San Diego, CA 92103\nOwner: Harbor Lane Homes LLC\nTerm: January 1 through December 31, 2026.\n\n## Payment and move-out\nRent is $2,400 per month. The security deposit is $2,400. The owner will return the balance 30 days after the tenant moves out. Unpaid rent and repairs for damage caused by the tenant may be deducted.\n\n## Maintenance\nReport leaks and broken locks through the maintenance desk. The manager will send a work order number by email.\n\nFictional example for clause review.",
+    "questions": [
+      "When is the security deposit due back?",
+      "Can they deduct for ordinary wear and tear?",
+      "How should I report a broken lock?"
+    ]
+  },
+  {
+    "id": "api-v2",
+    "title": "星桥订单接口 · v2.md",
+    "topic": "api",
+    "scope": "v2",
+    "text": "# 订单 API 接入单\nAPI 版本：v2\n产品：星桥订单服务（虚构）\n用途：增量同步\n\n## 查询订单\n客户端调用 GET /v2/orders，按 updated_at 升序读取已支付订单。响应示例中的 next_cursor 字段用于判断还有没有下一页。\n\n## 故障记录\n测试任务在晚间批量拉取订单时遇到 HTTP 429。请求编号 req_demo_17。请核对当前版本的分页规则与限流策略。",
+    "questions": [
+      "如何分页获取订单，单页最多几条？",
+      "那遇到 429 怎么重试？",
+      "这个接口每分钟限流多少次？"
+    ]
+  },
+  {
+    "id": "api-v1",
+    "title": "星桥订单接口 · v1.md",
+    "topic": "api",
+    "scope": "v1",
+    "text": "# 订单 API 接入单\nAPI 版本：v1\n产品：星桥订单服务（虚构）\n用途：对账导出\n\n## 查询订单\n客户端调用 GET /v1/orders，按 updated_at 升序读取已支付订单。响应示例中的 total_pages 字段用于判断还有没有下一页。\n\n## 故障记录\n测试任务在晚间批量拉取订单时遇到 HTTP 429。请求编号 req_demo_17。请核对当前版本的分页规则与限流策略。",
+    "questions": [
+      "如何分页获取订单，单页最多几条？",
+      "那遇到 429 怎么重试？",
+      "这个接口每分钟限流多少次？"
+    ]
+  },
+  {
+    "id": "handbook-hk",
+    "title": "岚帆员工手册 · 香港.md",
+    "topic": "handbook",
+    "scope": "HK",
+    "text": "# 员工手册补充页\n工作地点：香港（HK）\n适用人员：岚帆科技全职员工（虚构）\n版本：2026 年 10 月\n\n## 混合办公\n团队每周三在办公室开产品评审会。员工如需远程办公，请先提交申请，再在团队日历同步获批日期。\n\n## 学习计划\n本季度开放数据可视化培训。报名前须向直属经理说明课程与岗位的关系。学习津贴按所属办公室的年度培训政策执行。",
+    "questions": [
+      "我每周能远程办公几天？",
+      "那需要提前多久申请？",
+      "年度培训津贴有多少？"
+    ]
+  },
+  {
+    "id": "travel-hk",
+    "title": "岚帆差旅报销单 · 香港.md",
+    "topic": "travel",
+    "scope": "HK",
+    "text": "# 差旅报销申请\n费用归属办公室：香港（HK）\n出差目的地：北京\n申请单位：岚帆科技客户组（虚构）\n费用单号：TR-HK-118\n\n## 住宿明细\n客户验收项目，12 月 3 日入住，12 月 4 日退房，共 1 晚。酒店含税房费折合 1,080 港元，未申请超标审批。\n\n## 报销附件\n已上传酒店预订确认邮件及支付截图，暂缺酒店结账单。请按费用归属办公室的境外及跨境差旅制度核对。",
+    "questions": [
+      "这张报销单的酒店住宿费超过标准了吗？",
+      "那还要补哪些凭证？",
+      "出差结束后多久提交报销？"
+    ]
+  },
+  {
+    "id": "handbook-bj",
+    "title": "岚帆员工手册 · 北京.md",
+    "topic": "handbook",
+    "scope": "BJ",
+    "text": "# 员工手册补充页\n工作地点：北京（BJ）\n适用人员：岚帆科技全职员工（虚构）\n版本：2026 年 10 月\n\n## 混合办公\n团队每周三在办公室开产品评审会。员工如需远程办公，请先提交申请，再在团队日历同步获批日期。\n\n## 学习计划\n本季度开放数据可视化培训。报名前须向直属经理说明课程与岗位的关系。学习津贴按所属办公室的年度培训政策执行。",
+    "questions": [
+      "我每周能远程办公几天？",
+      "那需要提前多久申请？",
+      "年度培训津贴有多少？"
+    ]
+  },
+  {
+    "id": "travel-bj",
+    "title": "岚帆差旅报销单 · 北京.md",
+    "topic": "travel",
+    "scope": "BJ",
+    "text": "# 差旅报销申请\n费用归属办公室：北京（BJ）\n出差目的地：香港\n申请单位：岚帆科技客户组（虚构）\n费用单号：TR-BJ-118\n\n## 住宿明细\n客户验收项目，12 月 3 日入住，12 月 4 日退房，共 1 晚。酒店含税房费折合 850 元人民币，未申请超标审批。\n\n## 报销附件\n已上传酒店预订确认邮件及支付截图，暂缺酒店结账单。请按费用归属办公室的境外及跨境差旅制度核对。",
+    "questions": [
+      "这张报销单的酒店住宿费超过标准了吗？",
+      "那还要补哪些凭证？",
+      "出差结束后多久提交报销？"
+    ]
+  },
+  {
+    "id": "warranty-plus",
+    "title": "暮光耳机保修卡 · Plus.md",
+    "topic": "warranty",
+    "scope": "plus",
+    "text": "# 产品售后保修卡\n保修计划：Plus 增强版\n产品名称：暮光 T8 无线耳机（虚构）\n签收日期：2026 年 11 月 2 日\n订单编号：T8-PLUS-035\n\n## 售后申请\n用户反映左耳机摔落后出现杂音，充电盒功能正常。本次为首次报修，已保存电子购买凭证。维修点尚未完成检测。\n\n## 申请范围\n请核对耳机主机的保修期限、意外跌落保障及寄修要求。",
+    "questions": [
+      "耳机主机的保修期有多久？",
+      "那意外摔坏也在保障范围内吗？",
+      "寄修需要提供哪些材料？"
+    ]
+  },
+  {
+    "id": "warranty-standard",
+    "title": "暮光耳机保修卡 · Standard.md",
+    "topic": "warranty",
+    "scope": "standard",
+    "text": "# 产品售后保修卡\n保修计划：Standard 标准版\n产品名称：暮光 T8 无线耳机（虚构）\n签收日期：2026 年 11 月 2 日\n订单编号：T8-STANDARD-035\n\n## 售后申请\n用户反映左耳机摔落后出现杂音，充电盒功能正常。本次为首次报修，已保存电子购买凭证。维修点尚未完成检测。\n\n## 申请范围\n请核对耳机主机的保修期限、意外跌落保障及寄修要求。",
+    "questions": [
+      "耳机主机的保修期有多久？",
+      "那意外摔坏也在保障范围内吗？",
+      "寄修需要提供哪些材料？"
+    ]
+  }
+]

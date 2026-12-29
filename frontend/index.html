@@ -1,176 +1,173 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ContextAI — Debug Console</title>
-  <link rel="stylesheet" href="style.css" />
-</head>
-<body>
-<div class="app">
-
-  <!-- ── Sidebar ───────────────────────────────────────────── -->
-  <aside class="sidebar">
-
-    <div class="sidebar-brand">
-      <span class="sidebar-logo">&#11041;</span>
-      <div>
-        <div class="sidebar-name">ContextAI</div>
-        <div class="sidebar-tagline">Debug Console</div>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>ContextAI · 文档工作台</title>
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/script.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <button class="brand" data-action="home">
+        <img src="/mark.svg" alt="" />Context<span>AI</span>
+      </button>
+      <nav>
+        <button data-page="home" class="on">
+          <i data-i="chat"></i>文档问答
+        </button>
+        <button data-page="library">
+          <i data-i="books"></i>知识库<span class="count" id="total"></span>
+        </button>
+        <button data-page="bench"><i data-i="chart"></i>检索评估</button>
+      </nav>
+      <div class="tools">
+        <button id="model" data-action="models"></button
+        ><button data-action="upload" class="primary">
+          <i data-i="upload"></i>上传文档
+        </button>
       </div>
-    </div>
-
-    <div class="sidebar-section">
-      <div class="sidebar-section-label">Knowledge Base</div>
-      <div class="drop-zone" id="dropZone">
-        <span class="drop-arrow">&#8679;</span>
-        <span class="drop-text">Drop <code>.txt</code> or <code>.md</code></span>
-        <label class="btn-browse" for="fileInput">Browse</label>
-        <input type="file" id="fileInput" accept=".txt,.md" multiple hidden />
-      </div>
-      <div id="fileList" class="file-list"></div>
-      <button class="btn-upload" id="uploadBtn" disabled>Upload files</button>
-      <div id="uploadStatus" class="upload-status" aria-live="polite"></div>
-    </div>
-
-    <div class="sidebar-section">
-      <div class="sidebar-section-label">Index</div>
-      <div class="stats-grid">
-        <div class="stat-item">
-          <span class="stat-value" id="statDocs">—</span>
-          <span class="stat-label">docs</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-value" id="statChunks">—</span>
-          <span class="stat-label">chunks</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="sidebar-section">
-      <div class="sidebar-section-label">Session</div>
-      <div id="sessionInfo" class="session-info">No session</div>
-      <button class="btn-session" id="sessionBtn">Start session</button>
-    </div>
-
-    <div class="sidebar-footer">
-      <span class="conn-dot" id="connDot"></span>
-      <span class="conn-text" id="connText">Connecting&hellip;</span>
-    </div>
-
-  </aside>
-
-  <!-- ── Inspector pane ────────────────────────────────────── -->
-  <div class="inspector-pane">
-
-    <!-- Query panel -->
-    <div class="query-panel">
-      <div class="query-panel-inner">
-        <div class="query-label">QUERY</div>
-        <div class="query-input-row">
-          <textarea
-            id="queryInput"
-            placeholder="e.g. What are the main conclusions of this document?"
-            rows="1"
-            autocomplete="off"
-            spellcheck="true"
-          ></textarea>
-          <button class="btn-run" id="runBtn" aria-label="Run query">
-            <svg viewBox="0 0 16 16" fill="currentColor">
-              <path d="M3 2.5l10 5.5-10 5.5V2.5z"/>
-            </svg>
-            Run
+    </header>
+    <main id="home" class="page scroll"></main>
+    <div id="chat" class="layout" hidden>
+      <aside id="rail">
+        <div class="railhead">
+          <strong>文档</strong
+          ><button class="icon" data-action="upload" title="添加文档">
+            <i data-i="plus"></i>
           </button>
         </div>
-        <div class="query-hint">Enter to run &middot; Shift+Enter for newline</div>
-      </div>
-    </div>
-
-    <!-- Scroll area for results -->
-    <div class="results-scroll">
-
-      <!-- Empty state -->
-      <div class="empty-state" id="emptyState">
-        <div class="empty-icon">&#11041;</div>
-        <h2>AI Retrieval &amp; Reasoning Inspector</h2>
-        <p>Upload documents in the sidebar, then run a query to inspect every step:<br>
-        retrieval candidates &middot; decision scores &middot; agent iterations &middot; confidence breakdown</p>
-      </div>
-
-      <!-- Loading state -->
-      <div class="loading-state hidden" id="loadingState">
-        <div class="loading-ring"></div>
-        <span>Agent reasoning&hellip;</span>
-      </div>
-
-      <!-- Results area (populated by JS) -->
-      <div class="results-area hidden" id="resultsArea">
-
-        <!-- Row 1: Answer (left 60%) + right column (40%) -->
-        <div class="results-grid">
-
-          <section class="panel panel--answer" id="answerPanel">
-            <div class="panel-header">
-              <span class="panel-label">FINAL ANSWER</span>
-              <div class="panel-badges" id="answerBadges"></div>
-            </div>
-            <div class="panel-body" id="answerBody"></div>
-          </section>
-
-          <div class="panel-stack">
-
-            <section class="panel panel--confidence" id="confidencePanel">
-              <div class="panel-header">
-                <span class="panel-label">CONFIDENCE</span>
-              </div>
-              <div class="panel-body" id="confidenceBody"></div>
-            </section>
-
-            <section class="panel panel--timeline" id="timelinePanel">
-              <div class="panel-header">
-                <span class="panel-label">AGENT TIMELINE</span>
-                <span class="panel-meta" id="timelineMeta"></span>
-              </div>
-              <div class="panel-body" id="timelineBody"></div>
-            </section>
-
-          </div>
+        <label class="find"
+          ><i data-i="search"></i
+          ><input
+            type="search"
+            id="filter"
+            placeholder="查找文档"
+            aria-label="查找文档"
+        /></label>
+        <div id="list" class="scroll"></div>
+        <div class="foot">
+          <span><i data-i="lock"></i>文档存储在本机</span
+          ><a target="_blank" rel="noopener" href="/docs"
+            >API <i data-i="external"></i
+          ></a>
         </div>
-
-        <!-- Row 2: Retrieval candidates -->
-        <section class="panel" id="retrievalPanel">
-          <div class="panel-header">
-            <span class="panel-label">RETRIEVAL CANDIDATES</span>
-            <span class="panel-meta" id="retrievalMeta"></span>
+      </aside>
+      <section id="work">
+        <div class="subtop" id="subtop"></div>
+        <div id="feed" class="scroll" aria-live="polite"></div>
+        <form id="composer">
+          <div class="composebox">
+            <textarea
+              id="question"
+              placeholder="询问这份文档，或核对相关规定…"
+              aria-label="问题"
+              rows="2"
+              maxlength="700"
+              required
+            ></textarea>
+            <div class="composebar">
+              <label class="mode" title="选择检索方式"
+                ><i data-i="layers"></i
+                ><select id="mode" aria-label="检索方式">
+                  <option value="hybrid">混合检索</option>
+                  <option value="keyword">关键词检索</option>
+                  <option value="vector">向量检索</option></select
+                ><i data-i="down"></i
+              ></label>
+              <button
+                type="button"
+                id="online"
+                class="mode"
+                data-action="online"
+                aria-pressed="true"
+              >
+                <i data-i="globe"></i>联网搜索
+              </button>
+              <button
+                type="button"
+                class="icon"
+                data-action="settings"
+                title="联网设置与公开搜索词"
+              >
+                <i data-i="settings"></i>
+              </button>
+              <button class="send" id="send" aria-label="发送问题" title="发送">
+                <i data-i="up"></i>
+              </button>
+            </div>
           </div>
-          <div class="panel-body" id="retrievalBody"></div>
-        </section>
-
-        <!-- Row 3: Decision engine -->
-        <section class="panel" id="decisionPanel">
-          <div class="panel-header">
-            <span class="panel-label">DECISION ENGINE</span>
-            <span class="panel-meta">reranked · multi-signal scoring</span>
-          </div>
-          <div class="panel-body" id="decisionBody"></div>
-        </section>
-
-        <!-- Row 4: Raw trace (collapsible) -->
-        <details class="panel panel--trace" id="tracePanel">
-          <summary class="panel-header panel-header--summary">
-            <span class="panel-label">RAW REASONING TRACE</span>
-            <span class="panel-meta">click to expand</span>
-          </summary>
-          <div class="panel-body">
-            <pre class="trace-pre" id="traceBody"></pre>
-          </div>
-        </details>
-
-      </div><!-- /results-area -->
-    </div><!-- /results-scroll -->
-  </div><!-- /inspector-pane -->
-
-</div><!-- /app -->
-<script src="script.js"></script>
-</body>
+          <small id="notice"></small>
+        </form>
+      </section>
+      <aside id="right">
+        <div class="subtop">
+          <strong><i data-i="inspect"></i>依据与来源</strong
+          ><button class="icon" data-action="panel" title="隐藏来源">
+            <i data-i="panel"></i>
+          </button>
+        </div>
+        <div class="scroll" id="evidence"></div>
+      </aside>
+    </div>
+    <main id="library" class="page scroll" hidden>
+      <div class="pagehead">
+        <div>
+          <h1>知识库</h1>
+          <p id="libnote"></p>
+        </div>
+        <button class="secondary" data-action="reference">
+          <i data-i="plus"></i>添加资料
+        </button>
+      </div>
+      <div class="filters">
+        <label class="find"
+          ><i data-i="search"></i
+          ><input
+            type="search"
+            id="key"
+            placeholder="搜索关键词，如 押金、HTTP 429、保修"
+            aria-label="搜索知识库"
+        /></label>
+        <select id="topic" aria-label="资料分类"></select
+        ><select id="scope" aria-label="适用范围"></select>
+        <select id="libmode" aria-label="资料检索方式">
+          <option value="keyword">关键词检索</option>
+          <option value="hybrid">混合检索</option>
+          <option value="vector">向量检索</option>
+        </select>
+      </div>
+      <div id="librows"></div>
+    </main>
+    <main id="bench" class="page scroll" hidden>
+      <div class="pagehead">
+        <div>
+          <h1>检索评估</h1>
+          <p>用同一组 16 个中英文问题，对比不同检索方法的排序表现。</p>
+        </div>
+        <button class="primary" data-action="benchmark" id="run">
+          <i data-i="play"></i>运行评估
+        </button>
+      </div>
+      <div id="scores"></div>
+    </main>
+    <dialog id="dialog">
+      <div class="dialoghead">
+        <h2 id="dt"></h2>
+        <button class="icon" data-action="close" aria-label="关闭">
+          <i data-i="close"></i>
+        </button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <input
+      type="file"
+      id="files"
+      accept=".md,.txt,.pdf,.docx"
+      multiple
+      hidden
+    />
+    <div id="toast" role="status" hidden></div>
+  </body>
 </html>

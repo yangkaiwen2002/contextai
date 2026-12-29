@@ -1,287 +1,90 @@
 # ContextAI
 
-> Production-grade AI knowledge assistant — hybrid retrieval, agent reasoning loop, session memory, and evaluation.
+A local document assistant for comparing a file with reference material and checking where an answer came from. Upload a meeting record, a report, a contract or a technical specification. Ask a follow-up question, inspect the ranking signals and open the passage behind a claim.
 
----
+The Chinese-language workspace supports English and Chinese questions. It includes 13 fictional documents across eight scenarios and 80 reference entries. The application runs as a single-user workspace on localhost.
 
-## Quick Start
+## Quick start
+
+Use Python 3.11 or 3.12. A clean install supports keyword retrieval and exact passage excerpts without an API key.
 
 ```bash
-git clone <repo-url> && cd contextai
+git clone https://github.com/yangkaiwen2002/contextai.git
+cd contextai
 ./run.sh
 ```
 
-The script handles everything: virtual environment, dependencies, backend, and frontend. On first run it will prompt you to add your Anthropic API key to `backend/.env`.
+Open [the workspace](http://127.0.0.1:8011) or [the interactive API](http://127.0.0.1:8011/docs). Use Ctrl+C to stop the service. Set `CONTEXTAI_PORT` to change the port. If you already have a v3 virtual environment, install the new requirements into it before starting.
 
-```
-ANTHROPIC_API_KEY=sk-ant-...
-```
+### Try the workflow
 
-Get a key at [console.anthropic.com](https://console.anthropic.com), then run `./run.sh` again.
+1. Open **会议纪要** and select the first question. Click the numbered reference to view the passage. Ask who owns the regression test.
+2. In **技术文档**, compare the same HTTP 429 question on v1 and v2. The product limits are fictional. The HTTP definition comes from [RFC 6585](https://www.rfc-editor.org/rfc/rfc6585.html#section-4). Open **联网搜索** to inspect the public query and source checks.
+3. In **供应商报价**, ask who ultimately signed. No signatory is specified. Check whether the system declines to invent a name.
+4. Open **知识库** to search independently, or add your own reference material. Pick **检索评估** to rerun the benchmark.
 
-| URL | Purpose |
-|-----|---------|
-| `http://localhost:3000` | Chat UI |
-| `http://localhost:8000/docs` | Interactive API docs |
-| `http://localhost:8000/api/metrics` | Query metrics |
+Files may be UTF-8 Markdown, plain text, text-based PDF or DOCX. The limits are 8 MB, 180,000 extracted characters, 720 passages and 120 PDF pages per file. Scans require prior OCR. DOCX extraction reads the main text and does not reproduce page layout.
 
-Or use the Makefile:
+## Models
 
-```bash
-make dev     # start everything
-make stop    # kill running services
-make clean   # wipe venv + data and start fresh
-```
+Copy `backend/.env.example` to `backend/.env` and configure only the models you intend to use. Restart after any changes. Model weights are local dependencies and are excluded from Git.
 
----
+| Component | Setup |
+| --- | --- |
+| Qwen3 generation | Install `backend/requirements-local.txt` in the app environment. Set `CONTEXTAI_CHAT_MODEL` to an absolute path to a Qwen3 4B instruction GGUF file, or place it at `.runtime/chat.gguf`. The runtime uses llama.cpp and a JSON grammar. |
+| Qwen3 retrieval | Point `CONTEXTAI_EMBED_MODEL` to a local [Qwen3-Embedding-4B](https://huggingface.co/Qwen/Qwen3-Embedding-4B) directory in Sentence Transformers format. Set `CONTEXTAI_EMBED_PYTHON` to the Python executable in an environment with sentence-transformers and torch. Set `CONTEXTAI_EMBED_DEVICE` to auto, mps, cuda or cpu. |
+| OpenAI | Set `OPENAI_API_KEY` and optionally `OPENAI_MODEL`. The provider uses the [Responses API](https://developers.openai.com/api/docs/guides/structured-outputs) with a strict JSON schema and store disabled. Select it explicitly in the model menu. |
+| Anthropic | Set `ANTHROPIC_API_KEY` and optionally `ANTHROPIC_MODEL`. The Messages adapter requests a structured citation tool result. |
+| Excerpts | Select **原文摘录** to inspect retrieved text without calling a generative model. |
 
-## Architecture
-
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                         Browser (Frontend)                           │
-│   Chat UI  ·  Reasoning Trace  ·  Source Scores  ·  Confidence Bar  │
-└──────────────────────────────┬───────────────────────────────────────┘
-                               │  HTTP / REST
-┌──────────────────────────────▼───────────────────────────────────────┐
-│                         FastAPI Backend                              │
-│                                                                      │
-│  POST /api/upload         POST /api/query        GET /api/metrics    │
-│        │                        │                                    │
-│ ┌──────▼────────┐         ┌─────▼──────────────────────────────┐    │
-│ │   Ingestor    │         │            Agent Loop               │    │
-│ │  chunk→embed  │         │  plan → search → evaluate → answer  │    │
-│ │  →store       │         └─────┬──────────────────────────────-┘    │
-│ └──────┬────────┘               │ tools                              │
-│        │                  ┌─────▼──────────────────────────────┐    │
-│  ┌─────▼──────┐           │       HybridRetriever               │    │
-│  │  Embedder  │           │  FAISS (dense) + BM25 (sparse)      │    │
-│  │ MiniLM-L6  │           │  fused via Reciprocal Rank Fusion   │    │
-│  └─────┬──────┘           └─────┬──────────────────────────────┘    │
-│        │ embeddings             │ chunks + scores                    │
-│  ┌─────▼──────────────────┐    │                                    │
-│  │   Store  (JSON index)  │◄───┘                                    │
-│  └────────────────────────┘     │                                    │
-│                           ┌─────▼──────────────────────────────┐    │
-│                           │       DecisionEngine                │    │
-│                           │  score · sufficiency · rank         │    │
-│                           └─────┬──────────────────────────────┘    │
-│                                 │ context                            │
-│                           ┌─────▼──────────────────────────────┐    │
-│                           │    Claude (claude-sonnet-4-6)        │    │
-│                           │    structured JSON answer            │    │
-│                           └─────┬──────────────────────────────┘    │
-│                                 │                                    │
-│  ┌─────────────────────┐  ┌─────▼──────────────────────────────┐    │
-│  │   MemoryStore       │  │         Evaluator                   │    │
-│  │  session history    │  │  latency · confidence · JSONL log   │    │
-│  └─────────────────────┘  └────────────────────────────────────┘    │
-└──────────────────────────────────────────────────────────────────────┘
-```
-
----
-
-## How It Works
-
-### 1. Ingestion pipeline
-Uploaded documents are chunked with boundary-aware splitting (paragraph → sentence → word), then embedded with `all-MiniLM-L6-v2` via `sentence-transformers`. Both the text chunks and their 384-dimensional embeddings are stored to disk.
-
-### 2. Hybrid retrieval
-Each query hits two retrievers in parallel:
-- **Dense** — FAISS `IndexFlatIP` (cosine similarity on normalised embeddings)
-- **Sparse** — BM25Okapi (exact keyword matching)
-
-Results are combined with **Reciprocal Rank Fusion** (RRF), which merges ranked lists without requiring score normalisation.
-
-### 3. Decision engine
-A pure-Python scoring layer re-ranks fused results using three explicit signals: retrieval score, query term coverage, and chunk length. It also evaluates *retrieval sufficiency* — whether the top chunks likely contain enough information to answer the query. This logic is in code, not hidden inside a prompt.
-
-### 4. Agent loop
-Claude drives the reasoning loop via tool use:
-
-```
-user question
-    │
-    ▼
-search_knowledge_base(query)   ← hybrid retrieval
-    │
-    ▼
-evaluate_sufficiency()         ← should we search again?
-    │ no
-    ▼
-search_knowledge_base(refined) ← optional second search
-    │
-    ▼
-final JSON answer: {answer, confidence, key_context}
-```
-
-The agent can iterate up to 3 times. Each tool call is captured in a `reasoning_trace` returned to the frontend.
-
-### 5. Memory
-Conversations are persisted per `session_id` as JSON files. The last 6 turns are injected into the agent's message history, enabling follow-up questions.
-
-### 6. Evaluation
-Every query writes a `QueryTrace` to `backend/data/logs/query_traces.jsonl`:
-- query text, latency, confidence, iteration count, retrieval scores, answer length
-
-Aggregate stats are available at `GET /api/metrics`.
-
----
-
-## Project Structure
-
-```
-contextai/
-├── run.sh                        ← one-command startup
-├── Makefile                      ← make dev / stop / clean
-├── backend/
-│   ├── app/
-│   │   ├── main.py               ← FastAPI app, CORS, lifespan
-│   │   ├── pipeline/
-│   │   │   ├── embedder.py       ← sentence-transformers singleton
-│   │   │   └── ingestor.py       ← chunk → embed → store
-│   │   ├── retrieval/
-│   │   │   ├── vector_store.py   ← FAISS dense index
-│   │   │   ├── bm25_retriever.py ← BM25 sparse index
-│   │   │   └── hybrid_retriever.py ← RRF fusion
-│   │   ├── agent/
-│   │   │   └── agent.py          ← Claude tool-use loop
-│   │   ├── decision/
-│   │   │   └── decision_engine.py ← explicit scoring + sufficiency
-│   │   ├── memory/
-│   │   │   └── memory_store.py   ← session-based conversation history
-│   │   ├── evaluation/
-│   │   │   └── evaluator.py      ← JSONL trace logging + metrics
-│   │   ├── routers/
-│   │   │   ├── documents.py      ← POST /api/upload
-│   │   │   ├── query.py          ← POST /api/query
-│   │   │   └── memory.py         ← /api/memory/*
-│   │   ├── services/
-│   │   │   ├── chunker.py        ← boundary-aware overlapping chunker
-│   │   │   ├── store.py          ← JSON persistence layer
-│   │   │   └── llm.py            ← AsyncAnthropic singleton
-│   │   └── models/
-│   │       └── schemas.py        ← Pydantic models
-│   ├── data/                     ← gitignored; created at runtime
-│   │   ├── documents/
-│   │   ├── index/
-│   │   ├── memory/
-│   │   └── logs/
-│   ├── requirements.txt
-│   └── .env.example
-├── frontend/
-│   ├── index.html
-│   ├── style.css
-│   └── script.js
-└── README.md
-```
-
----
-
-## API Reference
-
-### Upload a document
+Example embedding environment, separate from the web process:
 
 ```bash
-curl -X POST http://localhost:8000/api/upload \
-  -F "file=@my_doc.txt"
+python3 -m venv .runtime/encoder
+.runtime/encoder/bin/python -m pip install sentence-transformers torch
+export CONTEXTAI_EMBED_PYTHON="$PWD/.runtime/encoder/bin/python"
+export CONTEXTAI_EMBED_MODEL="/absolute/path/to/Qwen3-Embedding-4B"
+backend/.venv/bin/python -m pip install -r backend/requirements-local.txt
 ```
 
-```json
-{
-  "filename": "my_doc.txt",
-  "chunks_created": 14,
-  "message": "'my_doc.txt' indexed into 14 chunks with embeddings."
-}
-```
+## How an answer is built
 
-### Query
+- **Scope.** The router looks for relevant fields such as rental property location, cost-centre office, API version and warranty plan. It limits the candidate set before ranking. Ambiguous locations leave regional rules out. Review or change the scope using the pencil on uploaded documents. General documents use their text and matching personal references.
+- **Knowledge.** The catalog contains 24 summaries of public housing rules, 22 engineering standards and 34 fictional workplace, product and API policies. Sample policies are excluded from real uploads. Uploaded references remain separate from examples. See [the catalog](backend/knowledge).
+- **Retrieval.** Chinese and English BM25, normalized dense vectors or reciprocal rank fusion with k=60. For small libraries, dense search uses exact NumPy similarity. Local Qwen3-Embedding-4B produces 2,560 dimensions. The offline worker caches vectors by model and text fingerprint. A follow-up heuristic can include the last question from the same document and session.
+- **Web.** Enabled by default in the UI. A public vocabulary produces topic labels instead of sending the full document or private question to Bing. An explicit custom search string is sent verbatim. If no eligible terms are found, automatic discovery is skipped. Availability and coverage depend on the regional search feed. Search results are leads. Only matching excerpts from scoped HTTPS hosts enter the evidence pool. Original URLs from the catalog can also be checked independently.
+- **Verification.** The source panel distinguishes matched text, an unavailable page and no matching text. It shows the checked URL, excerpt and time. The page cache lasts up to 15 minutes. A secondary guide is labelled separately when the primary page is inaccessible. A textual match does not establish that all claims are true, current or applicable. The catalog is a snapshot. Check the full source before relying on a legal interpretation.
+- **Generation.** Only retrieved passages are passed as evidence. The backend checks citation IDs and unsupported numeric literals. It cannot prove semantic entailment. Narrow deterministic comparisons flag certain differences in deposit periods and hotel caps when both sources contain comparable values. They are presented separately from the model answer.
+
+## API and tests
 
 ```bash
-curl -X POST http://localhost:8000/api/query \
-  -H "Content-Type: application/json" \
-  -d '{"query": "What are the main conclusions?", "top_k": 5}'
+make setup
+make test
+make lint
+
+# With the server running, try a question with no cloud requests
+curl -s http://127.0.0.1:8011/api/query \
+  -H 'Content-Type: application/json' \
+  -d '{"doc_id":"project-notes","query":"谁负责批量导入回归测试？","provider":"extract","mode":"keyword","online":false}'
+curl -s -X POST 'http://127.0.0.1:8011/api/evaluation?mode=keyword'
 ```
 
-```json
-{
-  "answer": "The main conclusions are...",
-  "sources": [
-    { "chunk_id": "uuid", "file": "my_doc.txt", "preview": "...", "score": 0.741 }
-  ],
-  "confidence": 0.86,
-  "key_context": "The most relevant excerpt...",
-  "reasoning_trace": [
-    { "step": 1, "action": "search",    "query": "main conclusions", "result_count": 5 },
-    { "step": 2, "action": "evaluate",  "note": "has_enough=true, confidence=0.88" },
-    { "step": 3, "action": "synthesize","note": "confidence=0.860, latency=2341ms" }
-  ],
-  "latency_ms": 2341.0,
-  "iterations": 1
-}
-```
+| Route | Purpose |
+| --- | --- |
+| GET /api/workspace | Document inventory and available models |
+| POST /api/upload | Multipart file, role document or reference |
+| GET /api/documents/{id} | Extracted pages, passages, scoped references and history |
+| PATCH /api/documents/{id} | Correct topic and scope, invalidate affected history |
+| GET /api/knowledge | Search the catalog by q, topic, scope and mode |
+| POST /api/query/stream | NDJSON events for scope, retrieval, online evidence and answer |
+| POST /api/verify/{id} | Check a registered source, without accepting a user-provided URL |
+| GET /api/metrics | Counts and mean latency of retained turns |
 
-### Session (multi-turn memory)
+The [evaluation set](backend/app/evaluation/benchmark.py) has 16 bilingual questions, each with one target reference. Recall@3 counts questions where that item ranks in the top three. MRR@3 averages reciprocal ranks with zero for misses. These are small, in-domain regression tests. They do not measure answer accuracy. The experiment report under the sample documents contains fictional data unrelated to this benchmark.
 
-```bash
-# Create a session
-curl -X POST http://localhost:8000/api/memory/session
-# → {"session_id": "abc123..."}
+## Local data and deployment
 
-# Pass it with subsequent queries
-curl -X POST http://localhost:8000/api/query \
-  -H "Content-Type: application/json" \
-  -d '{"query": "Tell me more about that", "session_id": "abc123..."}'
+The server binds to loopback. It has no multi-user authentication. Keep it off the public Internet. Text, history, citations and search result snapshots are stored locally in `backend/data/workspace.sqlite3`. Deleting a file removes associated turns and clears the vector cache. Selecting a cloud model sends the question, applicable follow-up context and relevant passages to that provider. To work offline, use a local model or excerpts and disable **联网搜索**.
 
-# View history
-curl http://localhost:8000/api/memory/abc123...
-
-# Clear session
-curl -X DELETE http://localhost:8000/api/memory/abc123...
-```
-
-### Metrics
-
-```bash
-curl http://localhost:8000/api/metrics
-```
-
-```json
-{
-  "total_queries": 42,
-  "avg_confidence": 0.783,
-  "avg_latency_ms": 2180.4,
-  "p95_latency_ms": 4120.0,
-  "avg_iterations": 1.24,
-  "multi_iteration_rate": 0.214
-}
-```
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-|---|---|
-| Backend | Python 3.11+, FastAPI, Uvicorn |
-| Embeddings | `sentence-transformers` · `all-MiniLM-L6-v2` (384-dim) |
-| Dense retrieval | FAISS `IndexFlatIP` |
-| Sparse retrieval | BM25Okapi (`rank-bm25`) |
-| Fusion | Reciprocal Rank Fusion |
-| LLM / Agent | Anthropic `claude-sonnet-4-6` · tool use |
-| Frontend | HTML5 / CSS3 / Vanilla JS |
-| Storage | Local JSON + filesystem (no external DB required) |
-
----
-
-## Requirements
-
-- Python 3.11+
-- An Anthropic API key ([console.anthropic.com](https://console.anthropic.com))
-- macOS (the `open` command is used to launch the browser; Linux users can comment that line out in `run.sh`)
-
----
-
-## License
-
-MIT
+Version 4 uses a new SQLite workspace and requires a document ID in each query. Earlier v3 JSON files are untouched. Re-upload files to use them in the new workspace. The legacy agent API remains separate in `app.legacy` with additional dependencies and requires a configured embedding environment. Do not mix old MiniLM vectors and Qwen vectors in one index.

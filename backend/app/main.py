@@ -1,59 +1,377 @@
-from __future__ import annotations
+"""ContextAI, a single-user document and evidence workspace."""
 
+import json
+import re
+import time
 from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, Form, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-# Load .env before any service imports so ANTHROPIC_API_KEY is present.
-load_dotenv()
+from .evaluation.benchmark import benchmark
+from .library import examples, references
+from .pipeline.embedder import get_embedder
+from .retrieval.workspace import detect, search
+from .services import workspace_db as db
+from .services.answers import close_model, generate, providers
+from .services.comparison import compare
+from .services.documents import MAX_FILE, extract, passages
+from .services.verification import verify
+from .services.web import check, public_query
 
-from .evaluation.evaluator import Evaluator
-from .models.schemas import HealthResponse
-from .routers import documents, memory, query
-from .services.store import Store
-
-_store = Store()
-_evaluator = Evaluator()
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+SCOPES = {
+    "lease": ["BJ", "CA"],
+    "api": ["v1", "v2"],
+    "handbook": ["HK", "BJ"],
+    "travel": ["HK", "BJ"],
+    "warranty": ["standard", "plus"],
+    "general": [],
+}
+Mode = Literal["hybrid", "keyword", "vector"]
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Ensure all data directories exist before first request.
-    _store  # triggers Store.__init__ which calls mkdir
+async def lifespan(app):
+    for r in examples():
+        doc = {**r, "sample": True, "pages": [r["text"]], "role": "document"}
+        doc.pop("text")
+        doc.update(detect(doc["pages"][0], doc["title"]))
+        if doc["topic"] == "general":
+            doc["reason"] = "根据当前文件的原文回答，不套用示例制度。"
+        if not db.get(doc["id"]):
+            db.put(doc)
     yield
+    get_embedder().close()
+    close_model()
 
 
-app = FastAPI(
-    title="ContextAI",
-    description=(
-        "Production-grade AI knowledge assistant: "
-        "hybrid retrieval, agent reasoning loop, session memory, and evaluation."
-    ),
-    version="3.0.0",
-    lifespan=lifespan,
+app = FastAPI(title="ContextAI", version="4.0", lifespan=lifespan)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+
+
+@app.middleware("http")
+async def same_origin(request, call_next):
+    from fastapi.responses import JSONResponse
+
+    origin = request.headers.get("origin")
+    if (
+        request.method not in ("GET", "HEAD")
+        and origin
+        and origin != "http://" + request.headers["host"]
+    ):
+        return JSONResponse(status_code=403, content={"detail": "请从本地应用发起请求。"})
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+def document(key):
+    d = db.get(key)
+    if not d:
+        raise HTTPException(404, "文档不存在。")
+    return d
+
+
+def card(d):
+    return {
+        **{k: v for k, v in d.items() if k != "pages"},
+        "chunks": len(passages(d)),
+        "characters": sum(map(len, d["pages"])),
+    }
+
+
+def collection(doc=None):
+    refs = references()
+    custom = [r for d in db.documents() if d["role"] == "reference" for r in passages(d)]
+    if not doc:
+        return refs + custom
+
+    def matches(row):
+        return row["topic"] == doc["topic"] and (
+            row["scope"] == "*"
+            or row["scope"] == doc["scope"]
+            and (doc["scope"] or doc["topic"] == "general")
+        )
+
+    # Fictional office/plan/API rules are never applied to arbitrary uploads.
+    return [
+        r
+        for r in refs + custom
+        if matches(r)
+        and r.get("doc_id") != doc["id"]
+        and (doc["sample"] or r["kind"] != "example")
+        and (not doc["sample"] or r["kind"] != "personal")
+    ]
+
+
+@app.get("/health")
+def health():
+    docs = [d for d in db.documents() if not d["sample"]]
+    return {
+        "status": "healthy",
+        "documents_indexed": len(docs),
+        "total_chunks": sum(len(passages(d)) for d in docs),
+    }
+
+
+@app.get("/api/workspace")
+def workspace():
+    e = get_embedder()
+    docs = [card(d) for d in db.documents()]
+    return dict(
+        documents=[d for d in docs if not d["sample"]] + [d for d in reversed(docs) if d["sample"]],
+        providers=providers(),
+        embedding=dict(name=e.name, available=e.available, dimension=e.dimension),
+        scopes=SCOPES,
+        total=len(collection()),
+    )
+
+
+@app.get("/api/documents/{key}")
+def view(key: str):
+    d = document(key)
+    return dict(
+        **card(d),
+        pages=d["pages"],
+        passages=passages(d),
+        references=collection(d),
+        history=db.history(key),
+    )
+
+
+@app.post("/api/upload")
+def upload(file: UploadFile, role: Literal["reference", "document"] = Form("document")):
+    title = (file.filename or "").replace("\\", "/").split("/")[-1].strip()[-180:]
+    pages = extract(title, file.file.read(MAX_FILE + 1))
+    doc = dict(
+        id=db.new_id(),
+        title=title,
+        role=role,
+        sample=False,
+        pages=pages,
+        questions=[],
+        **detect("\n".join(pages), title),
+    )
+    if len(passages(doc)) > 720:
+        raise HTTPException(413, "片段太多，请拆分文档。")
+    db.put(doc)
+    return {**card(doc), "filename": title, "chunks_created": len(passages(doc))}
+
+
+class Route(BaseModel):
+    topic: str
+    scope: str = ""
+
+
+@app.patch("/api/documents/{key}")
+def correct(key: str, body: Route):
+    d = document(key)
+    if d["sample"]:
+        raise HTTPException(400, "示例范围已固定，请上传自己的文件。")
+    if body.topic not in SCOPES or body.scope not in ["", *SCOPES[body.topic]]:
+        raise HTTPException(422, "文档类型和适用范围不匹配。")
+    d.update(topic=body.topic, scope=body.scope, reason="已按你的选择更新适用范围。")
+    db.put(d)
+    db.clear_related(key)
+    return card(d)
+
+
+@app.delete("/api/documents/{key}")
+def remove(key: str):
+    d = document(key)
+    if d["sample"]:
+        raise HTTPException(400, "示例为只读文档。")
+    db.delete(key)
+    get_embedder().clear_cache()
+    return {"deleted": True}
+
+
+@app.delete("/api/documents/{key}/history")
+def clear_history(key: str, session_id: str | None = None):
+    db.clear(key, session_id)
+    return {"cleared": True}
+
+
+@app.get("/api/knowledge")
+def knowledge(q: str = "", topic: str = "", scope: str = "", mode: Mode = "keyword"):
+    rows = [
+        r
+        for r in collection()
+        if (not topic or r["topic"] == topic) and (not scope or r["scope"] in [scope, "*"])
+    ]
+    if q.strip():
+        rows = search(q[:300], rows, mode, get_embedder(), limit=100)
+    return {"rows": rows}
+
+
+@app.post("/api/verify/{key}")
+def source_check(key: str, q: str = ""):
+    row = next((r for r in references() if r["kind"] == "official" and r["id"] == key), None)
+    if not row:
+        raise HTTPException(404, "仅核对已登记的公开原始链接。")
+    return verify(row, q[:300] or row["title"])
+
+
+class Ask(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    doc_id: str
+    query: str = Field(min_length=1, max_length=700)
+    session_id: str = Field(default_factory=db.new_id, pattern="^[a-zA-Z0-9-]{1,64}$")
+    provider: Literal["local", "openai", "claude", "extract"] = "local"
+    mode: Mode = "hybrid"
+    online: bool = True
+    public_terms: str = Field(default="", max_length=100)
+    top_k: int = Field(default=6, ge=2, le=10)
+
+
+def follow_up(q):
+    return bool(
+        re.search(
+            r"^(那|那么|如果|还要|需要|再|它|这项|还有|具体|为什么|what about|and |how about|what if)|(?:they|this|that|those|it)\b|呢[？?]?$",
+            q,
+            re.I,
+        )
+    )
+
+
+def pipeline(req):
+    start = time.perf_counter()
+    d = document(req.doc_id)
+    prior = db.history(req.doc_id, req.session_id)
+    previous = prior[-1]["question"] if prior and follow_up(req.query) else ""
+    # The latest question comes first. History never broadens the selected document or scope.
+    query = req.query + (" " + previous[:160] if previous else "")
+    docs, refs = passages(d), collection(d)
+    yield dict(
+        event="scope",
+        reason=d["reason"],
+        doc_count=len(docs),
+        ref_count=len(refs),
+        search_query=query,
+    )
+    search_start = time.perf_counter()
+    ranked = search(query, docs + refs, req.mode, get_embedder(), limit=req.top_k + 5)
+    if re.search(r"概括|摘要|总结|主要内容|summari[sz]e|overview|这份文件.*什么", req.query, re.I):
+        for r in docs[:3]:
+            if not any(h["id"] == r["id"] for h in ranked):
+                ranked.append(r)
+    own = [r for r in ranked if r["kind"] == "document"]
+    extra = [r for r in ranked if r["kind"] != "document"]
+    selected = own[:1] + extra[:1]
+    # Reserve space for a reference even if the selected document dominates BM25.
+    selected.extend(r for r in ranked if r not in selected)
+    hits = selected[: req.top_k]
+    if d["topic"] == "lease" and own and re.search(r"押金|按金|deposit", query, re.I):
+        header = next(
+            (
+                r
+                for r in docs
+                if re.search(r"出租人|出租方|房屋坐落|premises:|owner:", r["text"], re.I)
+            ),
+            None,
+        )
+        if header and all(r["id"] != header["id"] for r in hits):
+            hits.append(header)
+    retrieval_ms = round((time.perf_counter() - search_start) * 1000)
+    words = (req.public_terms or public_query(d, query)) if req.online else ""
+    yield dict(event="retrieved", sources=hits, public_query=words, retrieval_ms=retrieval_ms)
+    if req.online:
+        web, addition = check(d, words, req.query, hits)
+        hits.extend(addition)
+    else:
+        web = dict(status="off", results=[], query="")
+    yield dict(event="evidence", web=web, sources=hits)
+    claims, call = generate(req.provider, req.query, previous, hits) if hits else ([], None)
+    answer = "\n".join(f"{c['text']} [{c['source']}]" for c in claims)
+    if not claims:
+        answer = (
+            "I could not find enough supporting evidence in the selected sources."
+            if re.search("[a-zA-Z]", req.query) and not re.search("[一-鿿]", req.query)
+            else "没有找到足够依据。请核对文档范围、换个关键词，或补充相关资料。"
+        )
+    result = dict(
+        event="answer",
+        session_id=req.session_id,
+        question=req.query,
+        search_query=query,
+        answer=answer,
+        claims=claims,
+        comparisons=compare(req.query, hits),
+        status=("excerpt" if req.provider == "extract" else "answered")
+        if claims
+        else "insufficient",
+        sources=hits,
+        web=web,
+        provider=req.provider,
+        mode=req.mode,
+        call=call,
+        doc_count=len(docs),
+        ref_count=len(refs),
+        latency_ms=round((time.perf_counter() - start) * 1000),
+        retrieval_ms=retrieval_ms,
+    )
+    db.save_turn(req.doc_id, req.session_id, result)
+    yield result
+
+
+@app.post("/api/query")
+def query(req: Ask):
+    try:
+        return list(pipeline(req))[-1]
+    except RuntimeError as e:
+        raise HTTPException(503, str(e))
+
+
+@app.post("/api/query/stream")
+def stream(req: Ask):
+    document(req.doc_id)
+
+    def events():
+        try:
+            for event in pipeline(req):
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+        except RuntimeError as e:
+            yield json.dumps({"event": "error", "detail": str(e)}) + "\n"
+        except Exception:
+            yield (
+                json.dumps(
+                    {"event": "error", "detail": "检索服务暂时不可用，请切换关键词模式或稍后重试。"}
+                )
+                + "\n"
+            )
+
+    return StreamingResponse(events(), media_type="application/x-ndjson")
+
+
+@app.get("/api/metrics")
+def metrics():
+    return db.metrics()
+
+
+@app.post("/api/evaluation")
+def evaluation(mode: Mode = "keyword"):
+    return benchmark(mode)
+
+
+@app.exception_handler(RuntimeError)
+async def on_runtime_error(request, exc):
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
+app.mount(
+    "/",
+    StaticFiles(directory=Path(__file__).resolve().parents[2] / "frontend", html=True),
+    name="workspace",
 )
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-app.include_router(documents.router, prefix="/api", tags=["Documents"])
-app.include_router(query.router,     prefix="/api", tags=["Query"])
-app.include_router(memory.router,    prefix="/api", tags=["Memory"])
-
-
-@app.get("/health", response_model=HealthResponse, tags=["Health"])
-async def health():
-    return HealthResponse(status="healthy", **_store.stats())
-
-
-@app.get("/api/metrics", tags=["Evaluation"])
-async def metrics():
-    """Aggregate query metrics: confidence, latency, iteration rate."""
-    return _evaluator.summary_stats()

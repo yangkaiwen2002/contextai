@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import numpy as np
-
 from ..models.schemas import Chunk
 from ..pipeline.embedder import Embedder, get_embedder
 from .bm25_retriever import BM25Retriever

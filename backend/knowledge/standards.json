@@ -1,0 +1,450 @@
+[
+  {
+    "id": "http-304",
+    "title": "304 · 缓存副本仍然有效",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 304 表示带条件的 GET 或 HEAD 请求可以沿用已保存的副本。服务器只返回用于更新缓存的元数据，不发送正文。日志中的空响应体符合这一语义。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4.5",
+    "source": "RFC 9110 §15.4.5",
+    "keywords": [
+      "缓存验证",
+      "缓存命中",
+      "未修改",
+      "Not Modified",
+      "If-None-Match",
+      "If-Modified-Since",
+      "cache",
+      "conditional GET"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-400",
+    "title": "400 · 请求有误",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 400 表示服务器判断请求有客户端错误，因而无法或不愿处理。可能涉及请求语法或消息边界。具体哪个字段有误，需要查看接口返回的错误说明。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.1",
+    "source": "RFC 9110 §15.5.1",
+    "keywords": [
+      "Bad Request",
+      "malformed request",
+      "syntax",
+      "请求格式",
+      "语法错误",
+      "客户端错误"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-401",
+    "title": "401 · 缺少有效的身份凭据",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 401 表示请求缺少目标资源所需的有效认证凭据。响应必须带 WWW-Authenticate，列出至少一种适用的认证挑战。仅凭状态码无法判断令牌是否过期。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.2",
+    "source": "RFC 9110 §15.5.2",
+    "keywords": [
+      "Unauthorized",
+      "authentication",
+      "WWW-Authenticate",
+      "credentials",
+      "未认证",
+      "鉴权失败",
+      "登录",
+      "令牌失效"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-403",
+    "title": "403 · 服务器拒绝访问",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 403 表示服务器理解请求但拒绝执行。可能是凭据权限不足，也可能有其他限制。服务器若希望隐藏受限资源，还可以返回 404。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.4",
+    "source": "RFC 9110 §15.5.4",
+    "keywords": [
+      "Forbidden",
+      "access denied",
+      "permissions",
+      "权限不足",
+      "禁止访问",
+      "无权操作"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-404",
+    "title": "404 · 找不到指定资源",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 404 表示源服务器找不到目标资源的当前表示，或不愿透露其是否存在。该状态码无法区分暂时不可用和永久移除。若已知资源很可能永久消失，标准倾向使用 410。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.5",
+    "source": "RFC 9110 §15.5.5",
+    "keywords": [
+      "Not Found",
+      "resource missing",
+      "Gone",
+      "路径错误",
+      "资源不存在",
+      "未找到",
+      "地址失效"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-409",
+    "title": "409 · 资源状态冲突",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 409 表示这次操作与目标资源的当前状态冲突，例如两人同时编辑同一版本。服务端应给出足以定位冲突的信息。客户端解决冲突后可重新提交，合并规则由具体应用决定。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.10",
+    "source": "RFC 9110 §15.5.10",
+    "keywords": [
+      "Conflict",
+      "concurrent update",
+      "version conflict",
+      "并发更新",
+      "版本冲突",
+      "重复提交",
+      "资源冲突"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-412",
+    "title": "412 · 请求的前置条件未满足",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 412 表示服务器检查请求头时，至少一个前置条件不成立。例如客户端用 If-Match 提交修改，旧实体标签已与当前版本不符。应结合实际请求头判断哪项条件失败。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.13",
+    "source": "RFC 9110 §15.5.13",
+    "keywords": [
+      "Precondition Failed",
+      "If-Match",
+      "ETag",
+      "conditional update",
+      "前提条件",
+      "条件请求",
+      "乐观锁",
+      "版本不匹配"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-413",
+    "title": "413 · 请求内容过大",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 413 表示请求体超过服务器愿意或能够处理的大小。若限制是暂时的，服务端应通过 Retry-After 提示稍后再试。上传大小上限由服务配置决定。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.14",
+    "source": "RFC 9110 §15.5.14",
+    "keywords": [
+      "Content Too Large",
+      "Payload Too Large",
+      "upload size",
+      "上传失败",
+      "文件过大",
+      "请求体限制"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-415",
+    "title": "415 · 不支持请求内容格式",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 415 表示目标资源对当前方法不接受该内容格式。判断依据可能是 Content-Type、Content-Encoding，或实际内容。可接受的类型和编码取决于此接口。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.16",
+    "source": "RFC 9110 §15.5.16",
+    "keywords": [
+      "Unsupported Media Type",
+      "Content-Type",
+      "Content-Encoding",
+      "媒体类型",
+      "格式不支持",
+      "内容编码"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-422",
+    "title": "422 · 可以解析但无法执行",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 422 表示服务器认识内容类型，且请求内容的语法正确，但无法处理其中的指令。例如某字段值违反业务规则。状态码本身不指明具体字段，需结合错误详情。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.21",
+    "source": "RFC 9110 §15.5.21",
+    "keywords": [
+      "Unprocessable Content",
+      "Unprocessable Entity",
+      "validation error",
+      "语义错误",
+      "校验失败",
+      "参数验证",
+      "字段校验"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-429",
+    "title": "429 · 请求频率超限",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 429 表示一段时间内的请求过多。响应可包含 Retry-After 提示等待时间。标准未规定按用户、凭据还是资源计数，也没有统一的限流阈值或时间窗口。",
+    "url": "https://www.rfc-editor.org/rfc/rfc6585.html#section-4",
+    "source": "RFC 6585 §4",
+    "keywords": [
+      "Too Many Requests",
+      "rate limit",
+      "throttling",
+      "请求过多",
+      "频率限制",
+      "限流",
+      "配额",
+      "重试"
+    ],
+    "updated": "2012-04",
+    "kind": "official"
+  },
+  {
+    "id": "http-500",
+    "title": "500 · 服务器内部异常",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 500 表示服务器遇到意外情况，无法完成请求。仅凭这个状态码无法确定错误来自哪个服务、是否已发生部分写入，或多久能恢复。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.1",
+    "source": "RFC 9110 §15.6.1",
+    "keywords": [
+      "Internal Server Error",
+      "unexpected condition",
+      "服务器错误",
+      "内部错误",
+      "服务异常"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-502",
+    "title": "502 · 网关收到无效响应",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 502 表示网关或代理在处理请求时从上游收到无效响应。定位时要区分返回此状态的网关和它正在访问的上游服务。具体异常需查看对应的日志。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.3",
+    "source": "RFC 9110 §15.6.3",
+    "keywords": [
+      "Bad Gateway",
+      "proxy",
+      "invalid upstream response",
+      "错误网关",
+      "反向代理",
+      "上游异常",
+      "无效响应"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-503",
+    "title": "503 · 服务暂时不可用",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 503 表示服务器因短时过载或计划维护而暂时无法处理请求。服务端可用 Retry-After 给出建议等待时间。状态码本身没有规定恢复时刻。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.4",
+    "source": "RFC 9110 §15.6.4",
+    "keywords": [
+      "Service Unavailable",
+      "overload",
+      "maintenance",
+      "暂时不可用",
+      "服务过载",
+      "停机维护",
+      "重试"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-504",
+    "title": "504 · 网关等待上游超时",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 504 表示网关或代理没有及时收到完成请求所需的上游响应。仅凭网关超时无法推断上游是否已执行写入。超时时长取决于具体系统。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.5",
+    "source": "RFC 9110 §15.6.5",
+    "keywords": [
+      "Gateway Timeout",
+      "upstream timeout",
+      "proxy",
+      "网关超时",
+      "上游超时",
+      "响应超时"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-retry-after",
+    "title": "Retry-After · 如何读取重试时间",
+    "topic": "api",
+    "scope": "*",
+    "text": "Retry-After 响应头有两种写法。HTTP 日期表示具体时刻，非负十进制整数表示从收到响应起要等待的秒数。例如数值 30 表示等待 30 秒。该字段未规定最大重试次数。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3",
+    "source": "RFC 9110 §10.2.3",
+    "keywords": [
+      "Retry-After",
+      "delay-seconds",
+      "HTTP-date",
+      "backoff",
+      "重试间隔",
+      "退避",
+      "等待多久",
+      "多少秒"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-idempotence",
+    "title": "幂等性 · 断线后能否自动重试",
+    "topic": "api",
+    "scope": "*",
+    "text": "幂等指相同请求执行多次和执行一次的预期效果相同，响应可能不同。PUT、DELETE 和安全方法具备幂等语义。对 POST 等方法，除非已知操作幂等或能确认原请求未执行，否则不宜自动重试。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2",
+    "source": "RFC 9110 §9.2.2",
+    "keywords": [
+      "idempotent",
+      "idempotency",
+      "automatic retries",
+      "PUT",
+      "DELETE",
+      "POST",
+      "幂等性",
+      "自动重试",
+      "重复请求",
+      "重复写入"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-etag",
+    "title": "ETag · 识别资源版本",
+    "topic": "api",
+    "scope": "*",
+    "text": "ETag 是服务器为资源的某个表示提供的实体标签，客户端可将它用于条件请求。带 W/ 前缀的是弱标签。标签内容由服务端生成，客户端不能假设标签一定是递增版本号或文件哈希。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-8.8.3",
+    "source": "RFC 9110 §8.8.3",
+    "keywords": [
+      "ETag",
+      "entity tag",
+      "weak validator",
+      "strong validator",
+      "实体标签",
+      "缓存验证",
+      "强校验",
+      "弱校验"
+    ],
+    "updated": "2022-06",
+    "kind": "official"
+  },
+  {
+    "id": "http-link",
+    "title": "Link · 分页中的下一页地址",
+    "topic": "api",
+    "scope": "*",
+    "text": "HTTP 的 Link 字段可以携带一个或多个链接，每条链接通过 rel 描述关系。使用这种分页约定的接口可用 rel=\"next\" 标出下一页。是否采用该字段、游标的参数名和每页条数由接口定义。",
+    "url": "https://www.rfc-editor.org/rfc/rfc8288.html#section-3",
+    "source": "RFC 8288 §3",
+    "keywords": [
+      "Link",
+      "rel",
+      "next",
+      "pagination",
+      "cursor",
+      "分页",
+      "游标",
+      "下一页",
+      "翻页"
+    ],
+    "updated": "2017-10",
+    "kind": "official"
+  },
+  {
+    "id": "json-keys",
+    "title": "JSON · 对象中的重复键",
+    "topic": "api",
+    "scope": "*",
+    "text": "同一个 JSON 对象中的成员名应当唯一。出现同名键时，不同解析器可能只保留最后一项、报告错误或保留所有项。若日志中的字段与解析后的结果不同，可核对原始 JSON 是否含重复键。",
+    "url": "https://www.rfc-editor.org/rfc/rfc8259.html#section-4",
+    "source": "RFC 8259 §4",
+    "keywords": [
+      "JSON",
+      "duplicate keys",
+      "object member",
+      "parser",
+      "重复字段",
+      "键名冲突",
+      "解析器",
+      "字段丢失"
+    ],
+    "updated": "2017-12",
+    "kind": "official"
+  },
+  {
+    "id": "json-encoding",
+    "title": "JSON · 字符编码与 BOM",
+    "topic": "api",
+    "scope": "*",
+    "text": "开放系统之间交换的 JSON 文本必须使用 UTF-8。发送方不得在网络传输的 JSON 文本开头添加字节顺序标记 BOM。接收端可忽略该标记，不能假设每个解析器都会接受它。",
+    "url": "https://www.rfc-editor.org/rfc/rfc8259.html#section-8.1",
+    "source": "RFC 8259 §8.1",
+    "keywords": [
+      "JSON",
+      "UTF-8",
+      "BOM",
+      "character encoding",
+      "字节顺序",
+      "乱码",
+      "字符集",
+      "中文编码"
+    ],
+    "updated": "2017-12",
+    "kind": "official"
+  },
+  {
+    "id": "http-problem-details",
+    "title": "Problem Details · 读取结构化错误",
+    "topic": "api",
+    "scope": "*",
+    "text": "对 application/problem+json 响应，type 标识问题类型，title 概述类型，detail 解释本次错误。status 供参考，生成时必须与实际 HTTP 状态码一致。程序应使用结构化字段，避免依赖可能变化的 detail 文案。",
+    "url": "https://www.rfc-editor.org/rfc/rfc9457.html#section-3.1",
+    "source": "RFC 9457 §3.1",
+    "keywords": [
+      "Problem Details",
+      "application/problem+json",
+      "type",
+      "detail",
+      "status",
+      "错误响应",
+      "错误码",
+      "问题详情",
+      "结构化错误"
+    ],
+    "updated": "2023-07",
+    "kind": "official"
+  }
+]
