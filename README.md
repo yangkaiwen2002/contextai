@@ -19,17 +19,24 @@ Open [the workspace](http://127.0.0.1:8011) or [the interactive API](http://127.
 ### Try the workflow
 
 1. Try **租房合同** for a filled fictional lease. Or download the [Beijing housing lease template](https://www.beijing.gov.cn/fwcj/attachments/67c01d8441ecec12898c8d92.pdf) from the municipal website and upload it with **上传文件，帮我读**. Compare the payment fields with the filled example. An option printed on a form can still be unselected.
-2. Pick the deposit or early move-out section. Use **对照原文** to inspect the original text, then open the highlighted passage in context. **大字** increases text size. **读给我听** uses a locally available Chinese speech voice. **办事清单** opens a printable checklist. Its checkmarks stay in this browser.
-3. **再讲细一点** requests an optional local model explanation. **接着问** starts a question tied to the selected passages. Compare a contract term with a regional rule, then open the numbered citations. Online search uses public topic terms by default. Switch it off in the question dialog to stay offline with the local model.
-4. Try **小区通知**, **产品保修** or **出差报销**. Technical documents keep the question interface. Open **知识库** to browse sources, or **更多 → 检索评估** to run retrieval tests.
+2. Start on the overview. It puts unresolved items first, with a short summary beside each one. Select **选问题，整理成一段话** to choose questions, edit a draft and copy it. The app does not send messages. A file with just one point opens directly on that point.
+3. Open a point. Use **对照原文** to inspect the passage in context. **大字** increases text size. **读给我听** reads the overview, a point or an answer if the device has a local Chinese voice. **办事清单** opens a printable checklist. Checkmarks stay in the browser. Older checkmarks stored by position cannot safely be matched to reordered points and need to be checked again.
+4. **再讲细一点** requests an optional local model explanation. **接着问** offers a suggested question or accepts your own. Try **只看这份文件** on a blank field. Then select **文件、知识库和联网搜索** to compare the contract with regional material. Expand the sources below an answer. **完整对话和来源** shows the full search history for that conversation. **改问整份文件** clears the selected point while keeping the search preference.
+5. Try **小区通知**, **产品保修** or **出差报销**. Technical documents open directly in the question interface. Open **知识库** to browse sources, or **更多 → 检索评估** to run retrieval tests.
 
 ### How the reading guide works
 
 - The first reading is a local, rule-based pass over the file. It selects common everyday clauses, keeps their text and page numbers, and separates practical suggestions from quoted obligations. It can miss unusual wording, handwritten changes, tables, exceptions, or ambiguous roles. It does not determine legal rights or guarantee completeness.
 - The optional explanation runs only on the local model. The server retrieves the selected passages by index. Validation checks a supporting quote, amounts, dates and some conditions. An unsupported response leaves the basic guide in place. These checks cannot prove every interpretation.
-- A question tied to a point keeps the original excerpts among its sources alongside independently retrieved references. When a form is incomplete, check the original signed copy. A regional rule may depend on the type of landlord or other facts outside the file.
+- When the source selection includes the file, questions about a point keep its quoted text among the sources. Follow-ups can use the previous question from that point. The file-only setting excludes references and web searches before ranking. It does not change the selected model provider. Choose the local model or excerpts to avoid sending passages to a cloud model. When a form is incomplete, check the original signed copy. A regional rule may depend on the type of landlord or other facts outside the file.
 
-Files may be UTF-8 Markdown, plain text, text-based PDF or DOCX. The limits are 8 MB, 180,000 extracted characters, 720 passages and 120 PDF pages per file. Scans require prior OCR. DOCX extraction reads the main text and does not reproduce page layout.
+Files may be UTF-8 Markdown, plain text, text-based PDF or DOCX. The limits are 8 MB, 180,000 extracted characters, 720 passages and 120 PDF pages per file. DOCX extraction reads the main text and does not reproduce page layout.
+
+### Reading photos and scans
+
+On macOS 12 or later with Xcode Command Line Tools installed, the app can also read JPEG, PNG and HEIC/HEIF photos and up to 12 scanned pages per PDF. The first use compiles a small Swift helper in a private temporary directory. Apple Vision reads the image locally. Input bytes are passed over a pipe. Extracted text is stored in the workspace. Text recognition itself does not call a cloud provider.
+
+Only pages with image content and no extracted text are candidates for PDF recognition. Mixed PDFs retain readable pages on systems without Vision. Completely scanned files on those systems require prior OCR. A page containing just a selectable footer can still be missing the main image text. Check amounts, dates, handwriting, signatures, boxes and tables against the original. The guide shows extracted text and page numbers, and highlights pages read by OCR.
 
 ## Models
 
@@ -78,13 +85,13 @@ curl -s -X POST 'http://127.0.0.1:8011/api/evaluation?mode=keyword'
 
 | Route | Purpose |
 | --- | --- |
-| GET /api/workspace | Document inventory and available models |
+| GET /api/workspace | Document inventory, available models and local OCR availability |
 | POST /api/upload | Multipart file, role document or reference |
-| GET /api/documents/{id} | Original pages, reading guide, scoped references and history |
+| GET /api/documents/{id} | Page text, OCR page numbers, reading guide, scoped references and history |
 | POST /api/documents/{id}/reading/{index}/explain | Optional local explanation of a zero-based reading point |
 | PATCH /api/documents/{id} | Correct topic and scope, invalidate affected history |
 | GET /api/knowledge | Search the catalog by q, topic, scope and mode |
-| POST /api/query/stream | NDJSON events for scope, retrieval, online evidence and answer. Optional zero-based point anchors a follow-up |
+| POST /api/query/stream | NDJSON events for scope, retrieval, online evidence and answer. Optional zero-based `point` anchors a follow-up. `document_only: true` restricts evidence to the file. `online: false` disables web search |
 | POST /api/verify/{id} | Check a registered source, without accepting a user-provided URL |
 | GET /api/metrics | Counts and mean latency of retained turns |
 

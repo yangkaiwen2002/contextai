@@ -87,6 +87,7 @@ const state = {
   ws: null,
   provider: 'local',
   online: true,
+  documentOnly: false,
   terms: '',
   tab: 'sources',
   active: -1,
@@ -94,6 +95,7 @@ const state = {
   role: 'document',
   session: '',
   busy: false,
+  focusPoint: null,
   lib: [],
 }
 const newSession = () => crypto.randomUUID()
@@ -112,7 +114,7 @@ const label = (r) =>
     : [topic[r.topic], scope[r.scope]].filter(Boolean).join(' · ')
 const file = (r) => `<span class="file ${esc(r.topic)}">${ic(r.topic)}</span>`
 const badge = (r) => `<span class="badge ${r.kind}">${kind[r.kind]}</span>`
-const nice = (s) => s.replace(/\.(md|txt|pdf|docx)$/i, '')
+const nice = (s) => s.replace(/\.(md|txt|pdf|docx|png|jpe?g|heic|heif)$/i, '')
 const short = (s) =>
   s
     .replace(/(^|\n)#+\s*/g, ' ')
@@ -145,6 +147,7 @@ function toast(s) {
   toastTimer = setTimeout(() => ($('toast').hidden = true), 3700)
 }
 function modal(title, body) {
+  if (guide.speaking?.button?.closest('dialog')) stopSpeaking()
   $('dt').textContent = title
   $('body').innerHTML = body
   if (!$('dialog').open) $('dialog').showModal()
@@ -216,6 +219,10 @@ function modelUI() {
   $('model').innerHTML =
     esc(state.ws.providers[state.provider].name) + ic('down')
   $('online').setAttribute('aria-pressed', state.online)
+  $('online').innerHTML = state.documentOnly
+    ? ic('handbook') + '只看文件'
+    : ic('globe') + '联网搜索'
+  $('online').title = state.documentOnly ? '更改回答依据' : '开启或关闭联网搜索'
   $('notice').textContent =
     (['local', 'extract'].includes(state.provider)
       ? '本机处理'
@@ -224,12 +231,17 @@ function modelUI() {
       ? state.terms
         ? ' · 搜索词已自定义'
         : ' · 仅用公开主题词联网'
-      : ' · 联网已关闭') +
+      : state.documentOnly
+        ? ' · 只看这份文件，不搜索网页'
+        : ' · 文件和知识库，不搜索网页') +
     ' · 重要信息请核对原文'
 }
 async function init(preferred) {
   state.ws = await api('workspace')
   $('total').textContent = state.ws.total
+  $('files').accept =
+    '.md,.txt,.pdf,.docx' +
+    (state.ws.local_ocr ? ',.jpg,.jpeg,.png,.heic,.heif' : '')
   if (!state.ws.providers[state.provider].enabled) state.provider = 'extract'
   if (!state.ws.embedding.available) {
     $('mode').value = 'keyword'
@@ -251,6 +263,7 @@ async function selectDoc(id, chat = false) {
   const d = await api('documents/' + id)
   if (n !== seq) return
   state.doc = d
+  state.focusPoint = null
   state.terms = ''
   state.tab = 'sources'
   localStorage.setItem('last-doc', d.id)
@@ -261,6 +274,7 @@ async function selectDoc(id, chat = false) {
   if (d.sample) sessionStorage.setItem('sample-' + d.id, state.session)
   state.turns = d.history.filter((r) => r.session_id === state.session)
   state.active = state.turns.length - 1
+  restoreContext()
   $('question').value = ''
   $('question').style.height = ''
   $('chat').classList.remove('showRail', 'showRight')
@@ -269,16 +283,10 @@ async function selectDoc(id, chat = false) {
   drawTitle()
   renderFeed()
   evidence()
-  $('backread').hidden = !d.reading?.points?.length
-  $('backread').innerHTML = btn(
-    'reader',
-    ic('handbook') + '返回逐条解读',
-    'secondary',
-  )
   if (d.reading?.points?.length && !chat)
     return openReading(
       true,
-      location.hash === opened?.[0] ? Number(opened[2]) - 1 : 0,
+      location.hash === opened?.[0] && opened[2] ? Number(opened[2]) - 1 : null,
     )
   page('chat')
 }
@@ -339,7 +347,7 @@ function turnHTML(t, i) {
     )
     .join('')
   const refPoint = t.reading_point
-  const attached = refPoint && state.doc.reading?.points[refPoint.index]
+  const attached = refPoint && state.doc.reading?.points[stepIndex(t)]
   const from = (r) =>
     ({
       document: '您这份文件',
@@ -351,6 +359,8 @@ function turnHTML(t, i) {
   const context =
     attached &&
     attached.title === refPoint.title &&
+    (!t.source_scope || t.source_scope === 'all') &&
+    attached.quotes.every((q, k) => t.sources[k]?.text === q.text) &&
     !t.claims.some((c) => t.sources[c.source - 1]?.kind === 'document') &&
     t.claims.length &&
     !/(只|仅)(能|想|需要)?(根据|按|引用|用|从|考虑|参考|依据|看|读)/.test(
@@ -512,7 +522,7 @@ function showPanel() {
   $('chat').classList.add('showRight')
   drawTitle()
 }
-async function ask(q, point = null) {
+async function ask(q, point = null, progress = null) {
   if (state.busy || !q.trim()) return
   state.busy = true
   const d = state.doc,
@@ -523,7 +533,8 @@ async function ask(q, point = null) {
       mode: $('mode').value,
       provider: state.provider,
       online: state.online,
-      public_terms: state.terms,
+      document_only: state.documentOnly,
+      public_terms: point === null ? state.terms : '',
       point,
     }
   if (!state.turns.length) $('feed').innerHTML = ''
@@ -577,9 +588,17 @@ async function ask(q, point = null) {
             '<div class="headrow">检索到的资料</div>' +
             x.sources.map((r, i) => sourceCard(r, i, 'pending')).join('')
           state.pending = x.sources
+          progress?.(
+            x.event === 'retrieved' && x.public_query
+              ? '正在核对公开资料…'
+              : '正在整理回答…',
+          )
         }
         if (x.event === 'answer') {
           state.turns.push(x)
+          if (x.source_scope === 'document') setChoice('file')
+          else if (x.web.status === 'off' && form.online) setChoice('local')
+          else drawPinned()
           d.history.push(x)
           state.active = state.turns.length - 1
           done = true
@@ -591,6 +610,7 @@ async function ask(q, point = null) {
       }
     }
     if (!done) throw Error('连接中断，请重试。')
+    return active()
   } catch (e) {
     $('question').value = q
     renderFeed()
@@ -669,7 +689,12 @@ async function upload(files, role) {
     errors = []
   for (const f of files) {
     try {
-      toast('正在读取 ' + f.name)
+      if (state.ws.local_ocr && /\.(png|heic|heif|jpe?g|pdf)$/i.test(f.name))
+        modal(
+          '正在读文件',
+          `<p>${esc(f.name)}</p><p><span class="loader"></span> 如果文件包含扫描页或照片，首次识别可能需要稍等。</p><p>图片只在本机识别。请保留原件以便核对。</p>`,
+        )
+      else toast('正在读取 ' + f.name)
       const form = new FormData()
       form.set('file', f)
       form.set('role', role)
@@ -684,12 +709,13 @@ async function upload(files, role) {
   if (last) {
     $('filter').value = ''
     await init(last.id)
-    toast(
-      '已导入 ' +
-        count +
-        ' 份' +
-        (role === 'reference' ? '知识库资料' : '文档'),
-    )
+    if (count > 1 || role === 'reference')
+      toast(
+        '已导入 ' +
+          count +
+          ' 份' +
+          (role === 'reference' ? '知识库资料' : '文档'),
+      )
     if (role === 'reference') routeEditor()
   }
   if (errors.length)
@@ -729,6 +755,7 @@ function resetSession(id) {
   if (state.doc.sample) sessionStorage.setItem('sample-' + state.doc.id, id)
   state.turns = state.doc.history.filter((t) => t.session_id === id)
   state.active = state.turns.length - 1
+  restoreContext()
   state.tab = 'sources'
   state.terms = ''
   $('question').value = ''
@@ -761,11 +788,21 @@ function showModels() {
 }
 function showSettings() {
   modal(
-    '联网搜索设置',
-    `<p>${state.online ? '已开启' : '当前关闭'} · Bing 网页搜索</p><p class="muted">默认按文档范围和公开主题词检索，不发送文件名或文件全文。没有合适的主题词时，可为下一问手动指定搜索词。</p>
- <label class="find">${ic('globe')}<input id="public" maxlength="100" placeholder="公开搜索词，不要包含个人信息" value="${esc(state.terms)}"></label>
- <p class="fine">自定义搜索词会原样发送到 Bing。只引用许可网站中能定位的内容。域名及文字匹配不能证明结论一定正确。</p>${btn('setTerms', '保存设置', 'primary')}`,
+    '回答依据',
+    `<div class="follow"><label for="scopeChoice">查哪些资料</label>
+    <select id="scopeChoice">${sourceChoices()}</select>
+    <div id="webTerms"><p>默认只用公开主题词搜索网页。您也可以为下一问指定搜索词。</p>
+    <label class="find">${ic('globe')}<input id="public" maxlength="100" placeholder="公开搜索词，不要包含个人信息" value="${esc(state.terms)}"></label>
+    <p class="fine">自定义搜索词会原样发送到 Bing。重要信息请核对原文。</p></div>
+    <p class="privacy">${['local', 'extract'].includes(state.provider) ? '问题和条款在本机处理。' : '您选了云端模型。即使关闭网页搜索，问题和相关内容也会发给模型。'}</p>
+    ${btn('setTerms', '保存设置', 'primary')}</div>`,
   )
+  const choice = $('scopeChoice')
+  choice.value = sourceChoice()
+  choice.onchange = () => {
+    $('webTerms').hidden = choice.value !== 'all'
+  }
+  choice.onchange()
 }
 async function action(b) {
   const { action: a, i, k, id, n } = b.dataset,
@@ -776,6 +813,10 @@ async function action(b) {
   switch (a) {
     case 'home':
       return page('home')
+    case 'talkHistory':
+      stopSpeaking()
+      goChat()
+      return
     case 'chooseDoc':
       state.role = 'document'
       $('files').click()
@@ -798,7 +839,7 @@ async function action(b) {
       close()
       return selectDoc(id)
     case 'suggest':
-      return ask(questions()[i])
+      return ask(questions()[i], state.focusPoint)
     case 'tools':
       return modal(
         '更多功能',
@@ -824,13 +865,13 @@ async function action(b) {
     case 'settings':
       return showSettings()
     case 'setTerms':
-      state.terms = $('public').value.trim()
-      if (state.terms) state.online = true
+      setChoice($('scopeChoice').value)
+      if (state.online) state.terms = $('public').value.trim()
       modelUI()
       return close()
     case 'online':
-      state.online = !state.online
-      modelUI()
+      if (state.documentOnly) return showSettings()
+      setChoice(state.online ? 'local' : 'all')
       return
     case 'reference':
     case 'upload':
@@ -838,7 +879,7 @@ async function action(b) {
       modal(
         a === 'reference' ? '添加到知识库' : '上传文档',
         `<p class="muted">${a === 'reference' ? '参考文件会参与相同范围的自有文档问答。上传后请确认适用范围。' : '上传的文件保存在本机。可直接拖入文档或从电脑中选择。'}</p>
-    ${btn('choose', ic('upload') + '选择文件', 'drop')}<p class="fine">支持 PDF、DOCX、TXT 和 Markdown。每份不超过 8 MB，暂不支持图片扫描件。</p>`,
+    ${btn('choose', ic('upload') + '选择文件', 'drop')}<p class="fine">支持 PDF、DOCX、TXT 和 Markdown。${state.ws.local_ocr ? '也可上传 JPG、PNG、HEIC 照片或含 12 页以内扫描页的 PDF。' : '请使用能复制文字的文件。'}每份不超过 8 MB。</p>`,
       )
       return
     case 'choose':
@@ -852,12 +893,13 @@ async function action(b) {
     case 'read':
       return modal(
         d.title,
-        d.pages
-          .map(
-            (p, i) =>
-              `<div class="caption">${d.pages.length > 1 ? '第 ' + (i + 1) + ' 页' : '文档原文'}</div><p>${esc(p)}</p>`,
-          )
-          .join(''),
+        uploadWarning(d) +
+          d.pages
+            .map(
+              (p, i) =>
+                `<div class="caption">${d.pages.length > 1 ? '第 ' + (i + 1) + ' 页' : '文档原文'}</div><p>${esc(p)}</p>`,
+            )
+            .join(''),
       )
     case 'sessions':
       return sessions()
@@ -933,8 +975,11 @@ async function action(b) {
           ...(t.comparisons || []).map(
             (x) => x.text + ' [' + x.sources.join(', ') + ']',
           ),
-          ...t.sources.map(
-            (r, k) => `[${k + 1}] ${r.title} · ${r.source} ${r.url || ''}`,
+          ...t.sources.flatMap((r, k) =>
+            t.claims.some((c) => c.source === k + 1) ||
+            (t.comparisons || []).some((c) => c.sources.includes(k + 1))
+              ? [`[${k + 1}] ${r.title} · ${r.source} ${r.url || ''}`]
+              : [],
           ),
         ].join('\n'),
       )
@@ -976,6 +1021,9 @@ document.addEventListener('click', (e) => {
   if (b.dataset.page) page(b.dataset.page)
   if (b.dataset.action) action(b).catch((err) => toast(err.message))
 })
+$('dialog').addEventListener('close', () => {
+  if (guide.speaking?.button?.closest('dialog')) stopSpeaking()
+})
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') $('chat').classList.remove('showRail', 'showRight')
 })
@@ -999,7 +1047,7 @@ window.ondrop = (e) => {
 }
 $('composer').onsubmit = (e) => {
   e.preventDefault()
-  ask($('question').value)
+  ask($('question').value, state.focusPoint)
 }
 $('question').onkeydown = (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -1069,7 +1117,7 @@ function landing() {
     )
   $('home').innerHTML =
     `<div class="welcome"><div><h1>看不懂的条款，帮您逐条讲清楚</h1><p>上传合同、通知或保修单，直接看重点。每一条都告诉您是什么意思、接下来怎么办。</p>
- <div class="line">${btn('chooseDoc', ic('upload') + '上传文件，帮我读', 'primary')}<span class="fine">也可拖入 PDF、Word（.docx）、TXT 或 MD<br>文件保存在本机，请上传能选中文字的文件。</span></div></div><img src="/reading.svg" alt=""></div>
+ <div class="line">${btn('chooseDoc', ic('upload') + '上传文件，帮我读', 'primary')}<span class="fine">${state.ws.local_ocr ? '支持照片、扫描件、PDF、Word（.docx）、TXT 和 MD' : '支持可选中文字的 PDF、Word（.docx）、TXT 和 MD'}<br>每份最多 8 MB，文件保存在本机。</span></div></div><img src="/reading.svg" alt=""></div>
  ${
    mine.length
      ? `<div class="spread"><h2>我的文件</h2>${btn('all', '全部文件 ' + ic('arrow'))}</div><div class="myfiles">${mine

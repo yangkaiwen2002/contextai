@@ -216,7 +216,7 @@ _UNFILLED = {
     r"费用中:由": "费用由谁支付还没填，无法确认哪几项由哪一方承担",
     r"提前【】日": "需提前通知的天数未填",
     r"【】%": "百分比未填",
-    r"【[^】]*】【】个?工作日": "工作日天数未选定",
+    r"【】个?工作日": "工作日天数未选定",
     r"通知后【】日": "收到通知后多少天未填写",
     r"【[^】]*】【": "多项并列，无法确认选了哪一项",
 }
@@ -318,22 +318,65 @@ def explain_clause(text: str, topic: str, question: str = "") -> dict[str, str] 
 def _readable_claim(source, text):
     # A small model sometimes echoes each question before the actual reply.
     text = re.sub(r"^(?:合同约定|当地规定|参考资料|文件里)[^？。！]{1,32}？(?=.{4})", "", text)
-    if _form_notes(source):
+    if "工作日天数未选定" in _form_notes(source).get("unconfirmed", ()):
+        # Don't turn an unresolved form field into an agreed deadline.
         text = re.sub(
-            r"[（(](?:数值)?未(?:选定|填写)[）)]个工作日内",
+            r"[（(](?:数值)?未(?:选定|填写)[）)]个?工作日内",
             "约定的工作日数内",
             text,
         )
+        if "约定的工作日数" in text:
+            compact = re.sub(r"\s+", "", unicodedata.normalize("NFKC", source))
+            handover = re.search(
+                r"(?:交还房屋|房屋交还|交还住房|退房)(?:之日)?(?:起|后)(?:【\d+】)*【】个?工作日",
+                compact,
+            )
+            if (
+                handover
+                and "押金" in compact
+                and "剩余" in compact
+                and re.search(r"退还|返还|拿回", text)
+                and not re.search(r"如果|前提|但须|除非|满足|条件", text)
+            ):
+                return "还看不出要等几个工作日。退还剩余押金的时间从交还房子那天算，具体天数请和对方确认。"
+            if not re.search(r"未明确|没填|未选|无法确定|看不出", text):
+                text = "这里还看不出具体要等几个工作日，请核对原件上的空格和选项。" + text
     return _clarify_balance(source, text)
 
 
-def checked_claims(answer, rows):
+_DEPOSIT = re.compile(r"押金|按金|保证金|\bdeposit\b", re.I)
+_REFUND = re.compile(
+    r"退还|退回|返还|退给|拿回|退钱|退押|押金.{0,8}退|\b(?:refund\w*|return\w*|back)\b",
+    re.I,
+)
+_PAYMENT = re.compile(
+    r"支付|付款|付钱|交款|缴纳|交纳|交付押金|[交付缴](?:多少)?[押按]金|"
+    r"[押按]金.{0,8}(?:交给|给谁|交多少|何时交|什么时候交|怎么交)|"
+    r"\b(?:pay|paying|paid|payment|payable)\b",
+    re.I,
+)
+
+
+def _opposite_payment_direction(query, source):
+    """A missing date for paying a deposit says nothing about its refund deadline."""
+    if not (_DEPOSIT.search(query) and _DEPOSIT.search(source)):
+        return False
+    refund, payment = bool(_REFUND.search(query)), bool(_PAYMENT.search(query))
+    if refund == payment:  # Mixed or unspecified intent.
+        return False
+    wanted, other = (_REFUND, _PAYMENT) if refund else (_PAYMENT, _REFUND)
+    return bool(other.search(source) and not wanted.search(source))
+
+
+def checked_claims(answer, rows, query=""):
     """Reject unknown citations, invented numeric literals, links and repeated claims."""
     accepted = []
     for c in answer.claims[:5]:
         if not (1 <= c.source <= len(rows)):
             continue
         source = rows[c.source - 1]
+        if _opposite_payment_direction(query, source["text"]):
+            continue
         text = _readable_claim(source["text"], c.text.strip())
         if not text or len(text) > 600 or re.search(r"https?://", text):
             continue
@@ -351,31 +394,100 @@ def checked_claims(answer, rows):
     return accepted
 
 
-_ONLY = re.compile(
-    r"(?:只|仅)(?:能|想|需要)?(?:根据|依据|按|参考|引用|用|使用|看|读|凭|采信|从)\s*"
-    r"(?:(?P<doc>(?:我?上传的?|当前|这份|这个|该|本|我的)*"
-    r"(?:合同|协议|租约|文件|文档|材料|条款))|"
-    r"(?P<kb>(?:我的|本地|已有)?知识库)|"
-    r"(?P<web>(?:(?P<label>[A-Za-z][A-Za-z0-9.-]{1,60})\s*)?"
-    r"(?:的|中文|英文|官方|公开)*(?:网页|网站|联网|网络搜索)))(?!和|与|以及|及|、)"
+_ONLY_ZH = re.compile(
+    r"(?:只|仅)(?:能|想|需要|需)?(?:根据|依据|按照?|参考|引用|用|使用|看|读|凭|采信|从|查阅?|限于|以)\s*"
+    r"(?:(?P<document>(?:我?上传的?|当前|这份|这个|该|本|我的|所附的?){0,3}"
+    r"(?:合同|协议|租约|文件|文档|档案|材料|条款|原文|附件)(?:的?原文)?)|"
+    r"(?P<knowledge>(?:我的|本地|已有)?知识库)|"
+    r"(?P<web>(?:(?P<label>[a-z][a-z0-9.-]{1,60})\s*)?"
+    r"(?:的|中文|英文|官方|公开){0,3}(?:网页|网站|联网|网络|网上|互联网)(?:搜索|原文|资料)?))"
 )
+_EN_SOURCE = (
+    r"(?:(?:this|the|my|our|selected|attached|uploaded|current|original|local)\s+){0,4}"
+    r"(?:(?P<document>document|file|contract|lease|agreement|attachment|text|pdf)|"
+    r"(?P<knowledge>knowledge\s*base|library)|"
+    r"(?P<web>web(?:site|page)?|internet|online\s+sources?))\b"
+)
+_ONLY_EN = re.compile(
+    r"\b(?:(?:only|solely|exclusively)\s+(?:(?:use|cite|read|consult|search|refer to|from)\s+)?"
+    r"|(?:use|cite|read|consult|search|from|based|rely)\s+(?:only|solely|exclusively)\s+(?:on\s+)?)"
+    + _EN_SOURCE
+)
+_ONLY_AFTER = re.compile(
+    r"\b(?:use|cite|read|consult|from|based on)\s+" + _EN_SOURCE + r"\s+only\b"
+)
+_NEGATED = re.compile(r"(?:不要|不能|不可|别|不应|并非|不|不是|not|never|n't)\s*$")
+_ALSO = re.compile(
+    r"^\s*[,;]?\s*(?:和|与|跟|以及|或者?|及|、|同时|也|再|还要|并|另外|加上|结合|对比|and\b|or\b|plus\b)"
+    r"(?!\s*(?:不|别|禁止|do not|don't|not\b|never\b))[^。！？.?!]{0,40}"
+)
+_OTHER_SOURCE = re.compile(
+    r"(?P<knowledge>知识库|\b(?:library|knowledge base)\b)|"
+    r"(?P<web>网页|网上|联网|网络|网站|\b(?:web|online|internet)\b)|"
+    r"(?P<document>合同|文件|文档|原文|租约|\b(?:contract|file|document|lease)\b)|"
+    r"(?P<external>官方资料|法规|法律|当地规定|\blaws?\b)"
+)
+_SCOPE_VARIANTS = str.maketrans(
+    "僅據這檔網頁庫識傳約條憑讀參從個當協議資與結",
+    "仅据这档网页库识传约条凭读参从个当协议资与结",
+)
+
+
+def _scope_request(query):
+    """Recognize an explicit single-source instruction. Leave mixed requests intact."""
+    q = unicodedata.normalize("NFKC", query).lower().translate(_SCOPE_VARIANTS)
+    matches = [m for p in (_ONLY_ZH, _ONLY_EN, _ONLY_AFTER) for m in p.finditer(q)]
+    if not matches:
+        return None
+    for m in matches:
+        if _NEGATED.search(q[: m.start()]):
+            return None
+        extension = _ALSO.match(q[m.end() :])
+        if extension and any(
+            s.lastgroup != m.lastgroup for s in _OTHER_SOURCE.finditer(extension.group())
+        ):
+            return None
+    return matches[0] if len({m.lastgroup for m in matches}) == 1 else None
+
+
+def explicit_scope(query: str) -> str | None:
+    """Return document, knowledge, web or None for an unrestricted or mixed request."""
+    match = _scope_request(query)
+    return match.lastgroup if match else None
+
+
+def excludes_web(query: str) -> bool:
+    q = unicodedata.normalize("NFKC", query).lower().translate(_SCOPE_VARIANTS)
+    return bool(
+        re.search(
+            r"(?:别|不要|不必|不用|无需|禁止|不允许|不需要|请勿|不)(?:再|去|用|使用|查|搜索|访问|参考|看)?(?:联网|上网|网上|网页|网络|互联网)"
+            r"|(?:只|仅)(?:用|看|查|根据|参考|使用)(?:这份|当前|本地|上传的)?(?:合同|文件|原文|文档|租约)(?:和|与|及|、)(?:本地)?知识库"
+            r"|\b(?:do not|don't|never|no|without)\s+(?:(?:use|consult|search|browse|access|go|the)\s+){0,3}(?:web|internet|online)\b",
+            q,
+        )
+    )
+
+
+def allowed_sources(query: str, rows) -> list[dict]:
+    """Filter without modifying, sorting or copying individual evidence records."""
+    return [row for _, row in _requested_sources(query, rows)]
 
 
 def _requested_sources(query, rows):
     """Keep the original citation numbers when the user explicitly limits evidence."""
-    match = _ONLY.search(query)
+    match = _scope_request(query)
     for index, row in enumerate(rows, 1):
         if not match:
             yield index, row
-        elif match["doc"] and row["kind"] == "document":
+        elif match["document"] and row["kind"] == "document":
             yield index, row
-        elif match["kb"] and row["kind"] in {"personal", "example", "official"}:
+        elif match["knowledge"] and row["kind"] in {"personal", "example", "official"}:
             yield index, row
         elif match["web"] and row["kind"] == "web":
-            if "中文" in match["web"] and not re.search("[一-鿿]", row["text"]):
+            if "中文" in match["web"] and not re.search("[一-鿿]", row.get("text", "")):
                 continue
-            label = match["label"]
-            identity = row.get("url", "") + " " + row["title"]
+            label = match.groupdict().get("label")
+            identity = f"{row.get('url', '')} {row.get('title', '')}"
             if not label or re.search(rf"\b{re.escape(label)}\b", identity, re.I):
                 yield index, row
 
@@ -433,7 +545,7 @@ def generate(provider, query, previous, rows):
         duration_ms=round((time.perf_counter() - start) * 1000),
     )
     allowed = {i for i, r in selected}
-    claims = [c for c in checked_claims(answer, rows) if c["source"] in allowed]
+    claims = [c for c in checked_claims(answer, rows, query) if c["source"] in allowed]
     call["rejected"] = len(answer.claims) - len(claims)
     return claims, call
 

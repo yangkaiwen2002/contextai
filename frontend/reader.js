@@ -8,6 +8,7 @@ paths.list = 'M9 6h12M9 12h12M9 18h12M3 5l1 1 2-2M3 11l1 1 2-2M3 17l1 1 2-2'
 paths.stop = 'M5 5h14v14H5z'
 const guide = {
   index: 0,
+  overview: false,
   checked: new Set(),
   extras: new Map(),
   speaking: null,
@@ -31,48 +32,67 @@ const localVoices = () =>
     .filter((v) => v.localService && /^(zh|cmn)(-|_|$)/i.test(v.lang)) || []
 localVoices()
 function stopSpeaking() {
-  if (guide.speaking) {
-    guide.speaking = null
-    window.speechSynthesis.cancel()
-  }
-  const b = $('speak')
+  if (!guide.speaking) return
+  const b = guide.speaking.button
+  guide.speaking = null
+  window.speechSynthesis.cancel()
   if (b) b.innerHTML = ic('speak') + '读给我听'
 }
-function speak() {
-  if (guide.speaking) return stopSpeaking()
+function speak(button, lines) {
+  if (guide.speaking) {
+    const same = guide.speaking.button === button
+    stopSpeaking()
+    if (same) return
+  }
   const voices = localVoices()
   const voice = voices.find((v) => /zh[-_]CN/i.test(v.lang)) || voices[0]
-  if (!voice)
-    return modal(
-      '暂时不能朗读',
-      '<p>这台设备没有可用的本地中文语音。可以在系统里安装中文朗读语音后重新打开，或点击右上角的“大字”。</p>',
-    )
-  const p = currentPoint()
-  const text = [
-    p.title,
-    p.plain,
+  if (!voice) return toast('设备上还没有本地中文语音。可以先点右上角的“大字”。')
+  const queue = lines.filter(Boolean)
+  button.innerHTML = ic('stop') + '停止朗读'
+  const job = { button }
+  guide.speaking = job
+  const next = () => {
+    if (guide.speaking !== job) return
+    if (!queue.length) return stopSpeaking()
+    const u = new SpeechSynthesisUtterance(queue.shift())
+    job.utterance = u
+    u.voice = voice
+    u.lang = voice.lang
+    u.rate = 0.88
+    u.onend = next
+    u.onerror = () => {
+      if (guide.speaking !== job) return
+      stopSpeaking()
+      toast('没有读出声音，请检查设备的中文朗读设置。')
+    }
+    window.speechSynthesis.speak(u)
+  }
+  next()
+}
+function readAloud(b) {
+  const warn = readerWarning(state.doc)
+  if (guide.overview)
+    return speak(b, [
+      warn,
+      ...priorities().map(({ p }) => p.title + '。' + p.brief),
+    ])
+  const p = currentPoint(),
+    extra = guide.extras.get(guide.index)
+  speak(b, [
+    warn,
+    p.title + '。' + p.plain,
+    extra?.plain,
     '接下来，' + p.action,
     '可以这样问对方。' + p.ask,
-  ].join('\n')
-  const utterance = new SpeechSynthesisUtterance(text)
-  utterance.voice = voice
-  utterance.lang = voice.lang
-  utterance.rate = 0.88
-  utterance.onend = utterance.onerror = (e) => {
-    if (guide.speaking !== utterance) return
-    stopSpeaking()
-    if (e.type === 'error') toast('没有读出声音，请检查设备的中文朗读设置。')
-  }
-  guide.speaking = utterance
-  $('speak').innerHTML = ic('stop') + '停止朗读'
-  window.speechSynthesis.speak(utterance)
+  ])
 }
-function openReading(reset = false, start = 0) {
+function openReading(reset = false, start = null) {
   const d = state.doc,
     r = d.reading
   if (!r?.points.length) return page('chat')
   if (reset || guide.id !== d.id) {
     guide.index = r.points[start] ? start : 0
+    guide.overview = !r.points[start] && r.points.length > 1
     guide.id = d.id
     guide.checked = new Set()
     guide.extras = new Map()
@@ -80,30 +100,32 @@ function openReading(reset = false, start = 0) {
     try {
       const stored = JSON.parse(localStorage.getItem('checked-' + d.id) || '[]')
       if (Array.isArray(stored))
-        for (const n of stored)
-          if (Number.isInteger(n) && r.points[n]) guide.checked.add(n)
+        for (const key of stored)
+          if (r.points.some((p) => p.key === key)) guide.checked.add(key)
     } catch {}
   }
   page('reader')
   $('reader').innerHTML = `<div class="read-shell">
  <div class="read-top">
   <div class="read-file">${file(d)}<strong>${esc(nice(d.title))}</strong>${d.sample ? '<span class="badge example">虚构示例</span>' : ''}</div>
-  <div class="read-controls">${btn('read', ic('general') + '看原文', 'quiet')}
+  <div class="read-controls">${btn('read', ic('general') + (d.ocr_pages?.length ? '看识别文字' : '看原文'), 'quiet')}
   ${btn('checklist', ic('list') + '办事清单', 'secondary')}
   ${btn('talk', ic('chat') + (state.turns.length ? '继续提问' : '直接提问'), 'primary')}</div>
  </div>
- <div class="read-summary"><h1>${esc(r.title)}</h1><p>${esc(r.summary)}</p></div>
- <div class="read-columns">
-  <aside class="step-list" aria-label="全部要点"><div class="spread"><b>逐条看</b><span>共 ${r.points.length} 条</span></div><div id="steps"></div></aside>
-  <div id="step" aria-live="polite"></div>
- </div>
+ ${uploadWarning(d)}
+ <div id="readContent"></div>
  <div class="read-notes">${r.review.map((v) => `<p>${ic('inspect')}${esc(v)}</p>`).join('')}
  <p>${ic('general')}以上解读根据文件文字整理，可能有遗漏。重要决定请对照原件。${!d.sample ? btn('correct', esc(label(d)) + ' · 更正', 'textbtn') : ''}</p></div>
  </div>`
-  drawStep()
+  if (guide.overview) overview()
+  else drawStep()
   $('reader').scrollTop = 0
 }
 function quoteLabel(q, d) {
+  if (d.ocr_pages?.includes(q.page))
+    return d.pages.length === 1
+      ? '图片识别文字'
+      : '第 ' + q.page + ' 页 · 识别文字'
   return d.title.toLowerCase().endsWith('.pdf')
     ? '第 ' + q.page + ' 页'
     : '文件原文'
@@ -166,14 +188,23 @@ function drawStep(focus = false) {
     points = d.reading.points,
     n = guide.index,
     p = points[n]
-  const hash = '#reader/' + d.id + (n ? '/' + (n + 1) : '')
+  guide.overview = false
+  const hash = '#reader/' + d.id + '/' + (n + 1)
+  if (!$('steps') || !$('readContent').contains($('steps'))) {
+    $('readContent').innerHTML = `<div class="detail-head">
+    ${points.length > 1 ? btn('overview', ic('prev') + '全部要点', 'secondary') : ''}
+    <p>${esc(d.reading.summary)}</p></div>
+    <div class="read-columns">
+     <aside class="step-list" aria-label="全部要点"><div class="spread"><b>逐条看</b><span>共 ${points.length} 条</span></div><div id="steps"></div></aside>
+     <div id="step" aria-live="polite"></div></div>`
+  }
   if (location.hash !== hash)
     history.replaceState(null, '', location.pathname + location.search + hash)
   $('steps').innerHTML = points
     .map((pt, i) =>
       stepButton(
         i,
-        `<span>${guide.checked.has(i) ? ic('check') : i + 1}</span>${esc(pt.title)}`,
+        `<span>${guide.checked.has(pt.key) ? ic('check') : i + 1}</span>${esc(pt.title)}`,
         'step-link',
         i === n ? 'aria-current="step"' : '',
       ),
@@ -184,18 +215,28 @@ function drawStep(focus = false) {
  <div class="step-head"><span>第 ${n + 1} 条 / 共 ${points.length} 条</span>
  ${btn('pick', ic('list') + '选一条', 'quiet pick')}
  ${btn('speak', ic('speak') + '读给我听', 'quiet', 'id="speak"')}</div>
- <h2 tabindex="-1" id="stepTitle">${esc(p.title)}</h2>
+ <div class="point-title"><h2 tabindex="-1" id="stepTitle">${esc(p.title)}</h2><span id="stepStatus">${stepStatus(p)}</span></div>
  <p class="plain">${esc(p.plain)}</p>
  <div class="do-next"><h3>${ic('check')}接下来怎么做</h3><p>${esc(p.action)}</p></div>
+ <label class="done-line"><input type="checkbox" id="stepDone" ${guide.checked.has(p.key) ? 'checked' : ''}>这件事我办好了</label>
  <div class="say"><div class="spread"><h3>可以这样问对方</h3>${btn('copyAsk', ic('copy') + '复制', 'quiet')}</div><p>“${esc(p.ask)}”</p></div>
  <div id="extra"></div>${glossary(p)}
- <details class="quotes"><summary>${ic('handbook')}对照原文 <span>${esc(quoted)}</span>${ic('down')}</summary>
+ <details class="quotes"><summary>${ic('handbook')}${p.quotes.some((q) => d.ocr_pages?.includes(q.page)) ? '对照识别文字' : '对照原文'} <span>${esc(quoted)}</span>${ic('down')}</summary>
  ${p.quotes.map((q, j) => `<blockquote>${esc(q.text)}<div>${btn('locate', esc(quoteLabel(q, d)) + ' · 看上下文 ' + ic('go'), 'quiet', `data-i="${j}"`)}</div></blockquote>`).join('')}</details>
  <div class="step-nav">
  ${stepButton(n - 1, ic('prev') + '上一条', 'quiet', n === 0 ? 'disabled' : '')}
  ${btn('pointAsk', ic('chat') + '接着问', 'secondary')}
  ${n + 1 < points.length ? stepButton(n + 1, '下一条' + ic('arrow'), 'primary') : btn('checklist', '看清单' + ic('arrow'), 'primary')}</div></article>`
+  $('stepDone').onchange = (e) => setChecked(n, e.target.checked)
   renderExtra()
+  const selected = $('steps').querySelector('[aria-current]')
+  const list = selected.parentElement.parentElement
+  if (
+    selected.offsetTop + selected.offsetHeight >
+      list.clientHeight + list.scrollTop ||
+    selected.offsetTop < list.scrollTop
+  )
+    list.scrollTop = selected.offsetTop - list.clientHeight / 2
   if (focus) {
     $('stepTitle').focus({ preventScroll: true })
     if (
@@ -224,7 +265,7 @@ function checklist() {
     '办事清单',
     `<div class="to-do"><strong>${esc(nice(d.title))}</strong>
  <p>办完一项就打个勾。进度只保存在这个浏览器里。</p>
- ${r.points.map((p, i) => `<label><input type="checkbox" data-todo="${i}" ${guide.checked.has(i) ? 'checked' : ''}><span><b>${esc(p.title)}</b>${esc(p.action)}</span></label>`).join('')}
+ ${r.points.map((p, i) => `<label><input type="checkbox" data-todo="${i}" ${guide.checked.has(p.key) ? 'checked' : ''}><span><b>${esc(p.title)}</b>${esc(p.action)}</span></label>`).join('')}
  <div class="spread"><span id="progress"></span>${btn('print', ic('general') + '打印清单', 'secondary')}</div></div>`,
   )
   const update = () => {
@@ -238,15 +279,8 @@ function checklist() {
       (c) =>
         (c.onchange = () => {
           const i = Number(c.dataset.todo)
-          if (c.checked) guide.checked.add(i)
-          else guide.checked.delete(i)
-          localStorage.setItem(
-            'checked-' + d.id,
-            JSON.stringify([...guide.checked]),
-          )
+          setChecked(i, c.checked)
           update()
-          const number = document.querySelector(`#steps [data-i="${i}"] span`)
-          if (number) number.innerHTML = c.checked ? ic('check') : String(i + 1)
         }),
     )
 }
@@ -255,7 +289,9 @@ function printChecklist() {
   sheet.id = 'print-steps'
   sheet.innerHTML = $('body').innerHTML
   sheet.querySelectorAll('input').forEach((c) => {
-    c.checked = guide.checked.has(Number(c.dataset.todo))
+    c.checked = guide.checked.has(
+      state.doc.reading.points[Number(c.dataset.todo)].key,
+    )
   })
   document.body.appendChild(sheet)
   try {
@@ -266,32 +302,10 @@ function printChecklist() {
 }
 function goChat() {
   page('chat')
+  drawPinned()
   renderFeed()
   evidence()
   $('question').focus()
-}
-function questionForPoint() {
-  const p = currentPoint()
-  return `关于“${p.title}”，文件里怎么写？哪些地方还得问清楚？`
-}
-function askPoint() {
-  const d = state.doc
-  const suggestions = [questionForPoint()]
-  if (d.topic === 'lease' && d.scope && currentPoint().key === 'deposit')
-    suggestions.push(
-      '押金退还要等多久？请分开说合同约定和当地规定，哪些条件还得确认？',
-    )
-  modal(
-    '接着问这一条',
-    `<div class="follow"><p>${esc(currentPoint().title)}</p>
- ${suggestions.map((s, i) => btn('runPoint', esc(s) + ic('arrow'), 'choice', `data-i="${i}"`)).join('')}
- <label for="follow">也可以自己问</label><textarea id="follow" rows="2" maxlength="700" placeholder="把不明白的地方写在这里"></textarea>
- <div class="spread">${btn('togglePoint', ic('globe') + (state.online ? '已开启联网' : '已关闭联网'), 'quiet', 'aria-pressed="' + state.online + '"')}${btn('runPoint', '发送问题', 'primary')}</div>
- <p class="privacy">${['local', 'extract'].includes(state.provider) ? '问题和条款在本机处理。' : '正在用云端模型，会发送问题及相关条款。'}${state.online ? '只用公开主题词搜索网页。' : ''}</p></div>`,
-  )
-  document.querySelectorAll('[data-action=runPoint][data-i]').forEach((el) => {
-    el.dataset.question = suggestions[el.dataset.i]
-  })
 }
 async function readerAction(b) {
   const a = b.dataset.action,
@@ -302,16 +316,31 @@ async function readerAction(b) {
       largeText(!$('large').matches('[aria-pressed=true]'))
       break
     case 'reader': {
-      const ref = active()?.reading_point
-      if (ref && d.reading.points[ref.index]?.title === ref.title) {
-        if (guide.id !== d.id) openReading(true, ref.index)
-        else {
-          guide.index = ref.index
-          openReading()
+      const i = stepIndex(active())
+      if (guide.id !== d.id) openReading(true, i)
+      else {
+        if (i >= 0) {
+          guide.index = i
+          guide.overview = false
         }
-      } else openReading()
+        openReading()
+      }
       break
     }
+    case 'overview':
+      stopSpeaking()
+      overview()
+      $('overviewTitle').focus({ preventScroll: true })
+      break
+    case 'message':
+      makeMessage()
+      break
+    case 'draft':
+      draftMessage()
+      break
+    case 'copyMessage':
+      await copyMessage()
+      break
     case 'step':
       stopSpeaking()
       close()
@@ -332,7 +361,7 @@ async function readerAction(b) {
       printChecklist()
       break
     case 'speak':
-      speak()
+      readAloud(b)
       break
     case 'copyAsk':
       try {
@@ -343,6 +372,7 @@ async function readerAction(b) {
       }
       break
     case 'talk':
+      state.focusPoint = null
       goChat()
       break
     case 'pointAsk':
@@ -351,24 +381,21 @@ async function readerAction(b) {
       modelUI()
       askPoint()
       break
-    case 'togglePoint': {
-      const text = $('follow').value
-      state.online = !state.online
-      modelUI()
+    case 'runPoint':
+      await runPoint(b)
+      break
+    case 'morePoint':
+      stopSpeaking()
       askPoint()
-      $('follow').value = text
       break
-    }
-    case 'runPoint': {
-      const q = b.dataset.question || $('follow').value.trim()
-      if (!q) {
-        $('follow').focus()
-        return true
-      }
-      goChat()
-      await ask(q, guide.index)
+    case 'listenAnswer':
+      readAnswer(b)
       break
-    }
+    case 'wholeFile':
+      state.focusPoint = null
+      drawPinned()
+      $('question').focus()
+      break
     case 'explain': {
       const i = guide.index,
         pending = guide.pending,

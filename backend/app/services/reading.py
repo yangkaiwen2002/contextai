@@ -26,8 +26,8 @@ _GUIDES = {
         "让对方把每次的金额、收款人和交款日期写在一起。付款后保留凭证。",
         "第一次要交多少房租？这笔钱管到哪天？以后最迟哪天交？",
         (
-            r"租金标准|每月(?:租金|房租)|(?:月租金?|房租|租金)(?:每月|人民币|[为:是\d￥_一二两三四五六七八九十半])|\brent(?: (?:is|of)|:|\$)",
-            r"租金按|房租按|按(?:月|季|年)支付|每月.{0,12}日前(?:缴纳|支付|付清)|(?:支付|交纳|缴纳|交付)(?:当月)?(?:租金|房租)|(?:租金|房租)支付日期|\brent (?:is )?due",
+            r"租金标准|月租(?:金)?标准|每月(?:应付|支付|交纳|缴纳)?(?:租金|房租)|(?:月租金?|房租|租金)(?:每月|人民币|另议|待定|另行|待确认|未填|[为:是\d￥_一二两三四五六七八九十半])|\brent(?: (?:is|of)|:|\$)",
+            r"每月.{1,8}(?:日|号)前.{0,8}(?:房租|租金)|租金按|房租按|(?:租金|房租).{0,16}按(?:月|季|年)支付|每月.{0,12}(?:日|号)前(?:缴纳|支付|付清|交租)|(?:支付|交纳|缴纳|交付)(?:当月)?(?:租金|房租)|(?:租金|房租)支付日期|\brent (?:is )?due",
         ),
     ),
     "deposit": Guide(
@@ -36,7 +36,7 @@ _GUIDES = {
         "保留押金收据。退房时写清交房日期，有扣款就请对方逐项列出金额和理由。",
         "押金是多少？从哪天算起，最晚哪天退？扣钱能给我明细和凭证吗？",
         (
-            r"(?:押金|按金|保证金)(?:金额|数额)?(?:为|:|是|相当于|人民币|[\d￥_一二两三四五六七八九十半]|不收)|(?:免收?|不收取?)(?:押金|按金)|\b(?:security )?deposit (?:is|of)",
+            r"(?:押金|按金|保证金)(?:金额|数额|共计|合计|计)?(?:为|:|是|相当于|人民币|另议|待定|另行|待确认|未填|按.{0,6}租金|[\d￥_一二两三四五六七八九十半]|不收)|(?:免收?|不收取?)(?:押金|按金)|\b(?:security )?deposit (?:is|of)",
             r"(?:押金|按金|保证金).{0,90}(?:返还|退回|退还|退给|不退|退清)|(?:退还|退回|返还)(?:剩余|全部)?(?:押金|按金|保证金)|\breturn (?:the |any )?(?:balance|deposit)",
             r"(?:押金|按金).{0,18}(?:抵扣|扣除)|(?:抵扣|扣除).{0,10}(?:欠付|押金)|\bdeducted\b",
         ),
@@ -88,7 +88,7 @@ _GUIDES = {
         "除房租外，哪些费用要另交？每项谁出钱，按什么单价算？",
         (
             r"(?:费用|杂费)中.{0,20}承担|租金(?:含|包括|不含)|水电杂费|费用由(?:租客|房东|乙方|甲方)(?!承担维修)",
-            r"水费|电费|水电(?:气)?(?:费|由|自行)|物业费|物业管理费|供暖费|\butilities\b",
+            r"水费|电费|燃气费|水电(?:气)?(?:费|由|自行)|物业费|物业管理费|供暖费|\butilities\b",
             r"未列明.{0,20}费用",
         ),
     ),
@@ -109,7 +109,7 @@ _GUIDES = {
         "和对方一起清点物品、拍照，写清遗留问题。双方签字后各存一份交接单。",
         "退房时要带哪些东西？哪些地方需要恢复原样？交接单能给我一份吗？",
         (
-            r"交还.{0,22}(?:房屋|门卡|钥匙)|返还.{0,15}(?:家具|设备)|退租验收|return (?:all )?keys",
+            r"(?:钥匙|门卡).{0,12}(?:归还|交还)|交还.{0,22}(?:房屋|门卡|钥匙)|返还.{0,15}(?:家具|设备)|退租验收|return (?:all )?keys",
             r"交接单|房屋交还确认书|水电表读数",
         ),
     ),
@@ -128,7 +128,7 @@ _GUIDES = {
         "先分清固定工资、补贴和有条件才发的钱，再核对试用期和转正后的差别。",
         "把每月固定能拿的、需要达标才有的分开列。请人事写清发薪日和转正条件。",
         "试用期和转正后分别发多少？哪些钱要满足条件才发？每月哪天发？",
-        (r"月薪|工资|薪资|劳动报酬|\bsalary\b", r"试用期|probation"),
+        (r"月薪|工资|薪资|底薪|薪酬|劳动报酬|\bsalary\b", r"试用期|probation"),
     ),
     "schedule": Guide(
         "几点上班，休息怎么算",
@@ -136,7 +136,7 @@ _GUIDES = {
         "把排班表和实际工作时间记在一起。要加班时，先问清怎样申请和记录。",
         "能给我一份排班表吗？如果加班，怎样登记，什么时候补休或结算？",
         (
-            r"工时|工作时间|每日工作|每天工作|每周工作|上班时间|working hours",
+            r"工时|工作时间|每日工作|每天工作|每周工作|上班时间|工作时长|working hours",
             r"每周休息|加班|调休|补休|overtime",
         ),
     ),
@@ -167,8 +167,9 @@ _GUIDES = {
         "把费用明细和适用的报销标准放在一起核对。金额超出时，先联系审批人。",
         "这笔费用按哪里的标准报？能报多少？超出的部分需要谁批准？",
         (
-            r"酒店|含税房费|住宿费|机票|差旅费|旅费|交通费|hotel (?:rate|room)",
-            r"报销.{0,16}(?:上限|限额|标准|金额)|超标审批",
+            r"酒店|含税房费|住宿(?:费|限额|标准|上限)|机票|差旅费|旅费|交通费|hotel (?:rate|room)",
+            r"报销.{0,16}(?:上限|限额|标准|金额|不得超过|不超过)|超标审批|每日限额|每人每晚",
+            r"超(?:标|过|出).{0,10}(?:不予报销|自付|自理|另行审批)",
         ),
     ),
     "warranty": Guide(
@@ -179,7 +180,7 @@ _GUIDES = {
         (
             r"签收日期|购买日期|激活日期",
             r"保修(?:计划|方案)",
-            r"保修期|质保期|保固期|warranty period",
+            r"(?:保修|质保|保固)(?:期|时长|至|为|[数\d一二两三四五六七八九十])|warranty period",
         ),
     ),
     "coverage": Guide(
@@ -198,8 +199,8 @@ _GUIDES = {
         "把截止时间和办理方式记在一起，提前留出准备时间。办妥后保存受理记录。",
         "我最迟哪天、几点前要办好？怎样才算按时办完？",
         (
-            r"截止|截至|最迟|到期日|报到时间|预约时间|请于.{1,24}(?:报到|到场|办理|提交)|(?:日|号|点|时|天)前.{0,12}(?:提交|申请|办理|缴|交|完成|报名)|限期|deadline|due by",
-            r"(?:日|天|小时)内.{0,10}(?:提交|申请|办理|缴|交|完成|补齐)",
+            r"截止|截至|最迟|到期日|报到时间|预约时间|办理时间|报名时间|办理期限|受理时间|申请期限|请于.{1,24}(?:报到|到场|办理|提交)|(?:日|号|点|时|天)前.{0,12}(?:提交|申请|办理|缴|交|完成|报名)|限期|deadline|due by",
+            r"(?:日|天|小时)内.{0,10}(?:提交|申请|办理|缴|交|完成|补齐|报销)|逾期(?:不|将|视为)",
         ),
     ),
     "evidence": Guide(
@@ -208,7 +209,7 @@ _GUIDES = {
         "按清单逐项打勾，问清是否要原件。提交后留份副本和收件证明。",
         "还缺什么材料？可以交电子版吗？交到哪里，怎么确认收到了？",
         (
-            r"需带|携带|所需材料|须提交|请提交|应提交|(?:暂缺|缺少|补交).{0,12}(?:材料|清单|证明|附件|凭证|证件)|required documents",
+            r"需带|携带|带齐|所需材料|^材料:|须提交|请提交|应提交|凭(?:本人)?(?:身份证|证件)|申请材料|办理材料|(?:暂缺|缺少|补交).{0,12}(?:材料|清单|证明|附件|凭证|证件)|required documents",
             r"发票|票据|收据|结账单|购买凭证|receipts?\b",
         ),
     ),
@@ -217,23 +218,35 @@ _GUIDES = {
         "取消服务、停止下次扣款和退回已付的钱，要分别确认。",
         "查清申请入口、截止日和扣费方式。提交后保存取消或退款凭证。",
         "今天申请取消还会扣费吗？能退多少，什么时候退到哪个账户？",
-        (r"自动续费|自动续订|申请取消|解除服务|退订|退费|退款|退货|\brefunds?\b",),
+        (
+            r"自动续费|自动续订|自动扣(?:费|款)|申请取消|解除服务|退订|退费|退款|退货|不予退还|\brefunds?\b",
+            r"取消.{0,12}提前|提前.{0,12}取消|关闭自动续费",
+        ),
     ),
     "fee": Guide(
         "这笔钱要怎么交",
         "分清一次收取的费用和以后还要再交的费用，另外留意有没有附加条件。",
         "付款前先通过可信渠道核对收款人和明细，付款后保存收据。",
         "一共要付多少钱？以后还会再收吗？能给我一份明细吗？",
-        (r"应缴|缴费|需支付|付款|收费|总价|应付|合计.{0,12}元|服务费|学费|payment|total price",),
+        (
+            r"应缴|缴费|需支付|付款|收费|总价|每(?:月|年|季)收取|应付(?:金额|款)|物业费|会员费|合计.{0,12}元|服务费|学费|payment|total price",
+        ),
+    ),
+    "quotes": Guide(
+        "不同报价都包括什么",
+        "报价的服务范围可能不同。把使用期限、包含的项目和要另收的钱放在一起比较。",
+        "请各家按同一份需求列出总价、另收费的项目和后续费用。",
+        "这个总价包括哪些服务？还有什么要另付钱？",
+        (r"总价", r"总价"),
     ),
     "notice": Guide(
         "这段时间有什么变化",
         "先查自己所在的地方、使用的服务和受影响时段，特别留意何时恢复。",
-        "圈出涉及的区域和时间。如果会受影响，提前安排替代办法，并留意后续通知。",
+        "先核对通知里的地点和时间，看看自己是否受影响。",
         "我这里会受到影响吗？从什么时候开始，预计什么时候恢复？",
         (
-            r"停水|停电|停气|封路|暂停(?:服务|营业|办理)|闭馆|停止供应|暂停供|临时关闭",
-            r"恢复(?:供|服务|营业|办理)",
+            r"停水|停电|停气|封路|暂停(?:服务|营业|办理|使用|开放|运行)|闭馆|停止供应|暂停供|临时关闭|临时封闭|停止运行",
+            r"恢复(?:供|开放|通行|服务|营业|办理|运行)",
         ),
     ),
 }
@@ -256,8 +269,8 @@ _TOPICS = {
 # Text extraction often turns an underlined field into a single space. Multiple
 # adjacent options survive PDF extraction even when ticks themselves do not.
 _OPEN = re.compile(
-    r"_{2,}|□|【】|\[\]|【[^】]{1,16}】【|人民币元|年月日|"
-    r"(?:押金|租金|按金|违约金|金额|工资)(?:(?:为|:)?(?:元|%)|:$)|"
+    r"_{2,}|□|【】|尚未勾选|尚未填写|未填入|\[\]|【[^】]{1,16}】【|人民币元|年月日|(?:提前|期限|支付|退还)\(\)|"
+    r"(?:押金|租金|房租|月租|按金|违约金|金额|工资|日期|期限)(?:(?:为|:)?(?:元|%)|:[。;]?$)|"
     r"提前(?:日|天)|费用中:由|(?:支付|交款)日期[。;]|(?:须|应)于日前"
 )
 _HEADING = re.compile(
@@ -296,7 +309,7 @@ def _clauses(pages):
                 display = re.sub(r"(?<=[\u3400-\u9fff]) (?=[\u3400-\u9fff])", "", display)
                 # Preserve spaces in English words but handle widely spaced Chinese forms.
                 key = re.sub(r"(?<![a-z]) | (?![a-z])", "", normalize(display))
-                if len(key) >= 4:
+                if len(key) >= 4 or _OPEN.search(key):
                     yield Clause(i, raw, key, display)
 
 
@@ -308,11 +321,12 @@ def _pick(name, clauses):
         score = -100
         for clause in clauses:
             key = clause.key
-            if not match(key):
+            if not (target := match(key)):
                 continue
             # Do not read a penalty based on the monthly rent as the rent itself.
             if name == "rent" and re.search(
-                r"违约|抵扣|逾期|不按照|迟延|扣除|应交而未交|不按约定|欠付|临时补偿", key
+                r"违约|抵扣|逾期|不按照|迟延|扣除|应交而未交|不按约定|欠付|临时补偿",
+                key[: target.end()],
             ):
                 continue
             if name == "warranty" and re.search("请核对|请问|[?？]", key):
@@ -329,6 +343,7 @@ def _pick(name, clauses):
                 re.search(r"企业向承租人|住房租赁企业应当|示例|举例|例如|仅供|请核对", key)
             )
             quality -= 2 * (len(key) > 140 or len(key) < 8)
+            quality += bool(found and clause.page == found[0].page)
             if quality > score:
                 best, score = clause, quality
         if best is not None and best not in found:
@@ -371,7 +386,7 @@ def _short(clause):
     if (
         _OPEN.search(clause.key)
         or len(text) > 85
-        or re.search(r"[？?]|请核对|请按|下列|例如|示例", text)
+        or re.search(r"[？?]|请核对|请按|下列|例如|示例|\d +\d|https?://|验证码|收款账号", text)
     ):
         return ""
     for pattern, phrase in _EN:
@@ -384,16 +399,16 @@ def _short(clause):
 
 def _open_fields(name, selected):
     """Read the fixed parts of a form, never inferring which option was ticked."""
-    keys = [c.key for c in selected]
-    text = "".join(keys)
-    if name == "rent" and re.search(r"(?:租金标准|房租|租金|月租金):?人民币元", text):
+    text = " ".join(c.key for c in selected)
+    blank_money = r"(?:金额|数额)?(?:为|:|是)?(?:人民币)?(?:_+|【】)?元"
+    if name == "rent" and re.search(r"(?:租金标准|房租|租金|月租金?)" + blank_money, text):
         plain = "房租金额还看不出来。每次交多少、多久交一次、哪天交，都得看填好后的版本。"
         if "未经双方当事人协商一致,出租人不得在租赁期限内单方面提高租金" in text:
             plain += "这条还写明，租期内双方没谈妥，出租方不能自己决定涨租。"
-        return plain
+        return "房租金额留空，交租日期也要核对。", plain
     if name == "deposit" and re.search(r"【[^】]*】【[^】]*】个?(?:工作日|天|日)", text):
         parts = []
-        if re.search("押金(?:为|:)?人民币元", text):
+        if re.search(r"(?:押金|按金)" + blank_money, text):
             parts.append("押金金额留空。")
         if re.search(
             r"押金除用于抵扣承租人应交而未交的租金、费用.{0,20}应当承担的违约金、赔偿金外", text
@@ -402,7 +417,17 @@ def _open_fields(name, selected):
         if re.search(r"剩余部分应在自房屋交还之日起.{0,20}工作日内如数返还", text):
             parts.append("剩下的钱从交还房子那天起算，")
         parts.append("几天内退还要看选了哪项。")
-        return "".join(parts)
+        label = (
+            "押金金额留空，退款天数待确认。"
+            if "押金金额留空。" in parts
+            else "退押金的天数还要核对选项。"
+        )
+        return label, "".join(parts)
+    if name == "deposit" and re.search(r"(?:押金|按金)" + blank_money, text):
+        return (
+            "押金金额还没填。",
+            "押金金额留空。请问清交多少钱、哪些情况下会扣钱、退房后多久能退。",
+        )
     if (
         name == "exit"
         and "提前【】日书面通知" in text
@@ -412,43 +437,162 @@ def _open_fields(name, selected):
         exception = re.search(r"除本合同(第[一二三四五六七八九十百\d]+条)约定情形外", text)
         lead = f"先看是否属于{exception[1]}的例外。" if exception else ""
         return (
+            "提前退租的通知期限和赔偿比例都没填。",
             lead
-            + "这条写了提前退租要用书面方式通知，还可能要赔钱。提前几天、按月租的多少赔，都留了空。"
+            + "这条写了提前退租要用书面方式通知，还可能要赔钱。提前几天、按月租的多少赔，都留了空。",
         )
     if name == "renew":
         notice = re.search(r"出租人不再继续出租住房的,应当至少提前(\d+)日书面通知承租人", text)
-        if notice:
-            return f"如果出租方不再出租，到期前至少 {notice[1]} 天要书面通知租客。这是出租方的通知期限，租客想提前搬走要另看退租条款。"
+        if notice and re.search(r"前【】日.{0,10}协商续约", text):
+            return (
+                f"续约提前几天未填，出租方不再出租须至少提前{notice[1]}天书面通知。",
+                f"如果出租方不再出租，到期前至少 {notice[1]} 天要书面通知租客。商量续租的时间还没填，租客想提前搬走要另看退租条款。",
+            )
     if name == "term" and "年月日至年月日" in text:
         return (
-            "从哪天开始租、到哪天结束都还没填。拿钥匙的日期也要单独核对，以免还没入住就开始算房租。"
+            "开始和结束租房的日期都没填。",
+            "从哪天开始租、到哪天结束都还没填。拿钥匙的日期也要单独核对，以免还没入住就开始算房租。",
         )
     if name == "penalty" and "每逾期一日" in text and "月租金的【】%" in text:
-        return "这里有按天算的违约金。每迟一天就按月租的一定比例算一次，比例还没填，暂时算不出要赔多少钱。"
+        return (
+            "每天要赔月租的百分之几，还没填。",
+            "这里有按天算的违约金。每迟一天就按月租的一定比例算一次，比例还没填，暂时算不出要赔多少钱。",
+        )
     if name == "bills" and "费用中:由" in text:
         tail = (
             "这条还写明，没列出的房屋相关费用由出租方承担。"
             if "未列明的与房屋有关的其他费用均由出租人承担" in text
             else ""
         )
-        return "租客要付哪些费用还看不出来。要逐项核对谁出钱。" + tail
+        return (
+            "哪些费用由租客付，还没填清楚。",
+            "租客要付哪些费用还看不出来。要逐项核对谁出钱。" + tail,
+        )
     if name == "repair" and "自然损耗" in text and "承租人应当及时通知出租人修复" in text:
         parts = ["正常使用造成的损坏，租客要尽快通知出租方维修。"]
         if "通知后【】日内进行维修" in text:
             parts.append("收到通知后几天内要修，天数留空。")
         if "逾期不维修的,承租人可代为维修,费用由出租人承担" in text:
             parts.append("按这条，超过约定期限仍没修，租客可以代修，费用由出租方出。")
-        return "".join(parts)
+        return "正常使用造成损坏应尽快报修，维修期限待核对。", "".join(parts)
     if name == "handover" and "【正常使用后现状】【出租人交房时的原状】" in text:
-        return "可以按正常使用后的样子退房，还是要恢复到刚入住时的样子？这两项都印在纸上，看不出选了哪一项。"
-    return "这里有留白或待核对的选项。" + _GUIDES[name].explain
+        return (
+            "退房是否要恢复原样，选项待确认。",
+            "可以按正常使用后的样子退房，还是要恢复到刚入住时的样子？这两项都印在纸上，看不出选了哪一项。",
+        )
+    fixed = next((_tight(_short(c)) for c in selected if not _OPEN.search(c.key)), "")
+    label = (
+        fixed + "，还有空项待核对。"
+        if fixed and len(fixed) <= 19
+        else _GUIDES[name].title + "，请核对空格和选项。"
+    )
+    explanation = "这里有留白或待核对的选项。" + _GUIDES[name].explain
+    return label, (fixed + "。" if fixed else "") + explanation
+
+
+def _tight(text):
+    # Compact spacing around units but never clip a number, date or exception.
+    return re.sub(r"(?<![a-zA-Z]) | (?![a-zA-Z])", "", text).strip("。；;")
+
+
+def _headline(name, selected):
+    """Use complete source statements. Length alone never licenses cutting a qualifier."""
+    words = " ".join(c.key for c in selected)
+    facts = [_tight(s) for c in selected if (s := _short(c))]
+    check = "请确认" + _GUIDES[name].title + "。"
+    if not facts or re.search(
+        r"另议|另行(?:通知|协商|约定)|待定|待确认|暂未确定|尚未明确|未填写|视情况|说不清", words
+    ):
+        return "check", check
+    if name == "warranty":
+        term = next(
+            (
+                s
+                for s in facts
+                if re.search(r"(?:保修|质保|保固).{0,12}(?:天|个月|月|年|终身|至)", s)
+            ),
+            "",
+        )
+        if not term:
+            date = next(
+                (
+                    s
+                    for s in facts
+                    if re.fullmatch(r"(?:签收|购买|激活)日期[：:]?\d{4}年\d{1,2}月\d{1,2}日", s)
+                ),
+                "",
+            )
+            if date:
+                return "check", date + "，保修期限待确认。"
+            return "check", "请确认保修从哪天开始、能保多久。"
+        facts = [term]
+    elif name == "coverage" and re.search("未完成检测|尚未检测|待检测", words):
+        return "check", "检测还没结束，能不能免费修要再确认。"
+    elif name == "benefit" and "政策执行" in words and not re.search(r"[元币%]", words):
+        return "check", "补贴金额要再查适用的政策。"
+    elif name == "identity" and "出示不动产权证书或其他房屋合法来源证明原件" in words:
+        return "stated", "请出租方出示房产证或其他能证明房屋来源的原件。"
+    elif name == "quotes":
+        # Only compare like-for-like periods, including the currency of each amount.
+        rates = [
+            re.match(
+                r"^([一-鿿a-zA-Z]{1,10}?)(首年|每月|全年|年度|每年)总价[为：:]?([\d,.]+(?:港元|美元|元))(?=，含|，包含|$)",
+                f,
+            )
+            for f in facts
+        ]
+        if (
+            len(rates) == 2
+            and all(rates)
+            and rates[0][2] == rates[1][2]
+            and len({c.page for c in selected}) == 1
+        ):
+            line = rates[0][2] + "，".join(m[1] + m[3] for m in rates) + "。"
+            if len(line) <= 30:
+                return "stated", line
+        return "check", "有不同报价，请核对各自的期限和服务。"
+    elif name == "notice":
+        # Keep the affected buildings and the estimate, not the reason for a shutdown.
+        if re.search(r"\d号楼", facts[0]):
+            facts[0] = re.sub(r"^因[^，]{1,16}，(?=\d+号楼)", "", facts[0])
+            facts[0] = facts[0].replace("号楼和", "、").replace("将于", "").replace("开始停", "停")
+            if len(facts) > 1:
+                facts[1] = re.sub("，其他楼栋不受影响$", "", facts[1]).replace("预计当天", "预计")
+    elif name == "deposit":
+        # A deadline needs the event it runs from and any prerequisite.
+        facts[0] = re.sub(
+            r"^(?:租客交付)?押金([\d,，.]+元)，存入押金托管账户$", r"押金\1", facts[0]
+        )
+        facts = [
+            s.replace("合同到期或解除后，出租方在租客交还房子后", "到期或解约交房后").replace(
+                "退回剩下的押金", "退余款"
+            )
+            for s in facts
+        ]
+    # Keep complete clauses together without linking separate pages.
+    if len({c.page for c in selected}) > 1:
+        facts = facts[:1]
+    while facts and len("，".join(facts)) > 29:
+        facts.pop()
+    combined = "，".join(facts)
+    if not re.search(
+        r"\d|[一二两三四五六七八九十半]+(?:个|日|天|周|月|年|时|点|元)|"
+        r"须|应当|需要|不得|不能|不退|不予|负责|承担|同意|必须|请|需|不收|免收|"
+        r"携带|出示|交还|归还|应交|补交|提交|暂缺|已保存|已上传|可在|自动|不保|不含|免费|不可|由.+付|报修|"
+        r"不在保修|不属于|不予|自动续费|不享受|材料[：:]|材料包括|免押|免租",
+        combined,
+    ):
+        return "check", check
+    return "stated", combined + "。"
 
 
 def _point(name, selected):
     rule = _GUIDES[name]
     if any(_OPEN.search(c.key) for c in selected):
-        plain = _open_fields(name, selected)
+        status = "open"
+        brief, plain = _open_fields(name, selected)
     else:
+        status, brief = _headline(name, selected)
         facts = ""
         for clause in selected:
             sentence = _short(clause)
@@ -459,6 +603,8 @@ def _point(name, selected):
             plain = facts + "按季交，就是一次交三个月的房租。先确认这次付款管到哪一天。"
         elif name == "notice" and facts:
             plain = facts
+        elif name == "quotes":
+            plain = brief + rule.explain
         elif (
             name == "identity"
             and "房屋登记为共有的，应提供共有人同意出租的证明" in facts
@@ -467,12 +613,54 @@ def _point(name, selected):
             plain = "签字前，请出租方出示能证明房子来源的原件。房子属于多个人的，还要看其他共有人同意出租的证明。"
     return dict(
         key=name,
+        status=status,
+        brief=brief,
         title=rule.title,
         plain=plain,
         action=rule.action,
         ask=rule.ask,
         quotes=[dict(page=c.page, text=c.text) for c in selected],
     )
+
+
+def _notice_actions(point, selected, clauses, pages):
+    """Keep the notice's own preparation and contact instructions, including conditions."""
+    start = clauses.index(selected[0])
+    page = selected[0].page
+    source = pages[page - 1]
+    offset = source.find(selected[0].text)
+    actions = []
+    quotes = point["quotes"]
+    for c in clauses[start : start + 8]:
+        if c.page != page:
+            break
+        pos = source.find(c.text, offset)
+        if pos < 0 or re.search(r"\n\s*#{1,4}\s", source[offset:pos]):
+            break
+        offset = pos + len(c.text)
+        if c not in selected and re.search(r"通知$|公告$|另行通知[。;]?$", c.key):
+            break
+        if not re.search(
+            r"储备|储水|备水|备好|提前.{0,12}(?:准备|安排|充电|关闭|取车|绕行|离开)|"
+            r"请.{0,10}(?:准备|关闭|绕行|改走|改乘|断开)|联系|报修|致电|拨打|咨询电话|服务热线",
+            c.key,
+        ):
+            continue
+        if not _short(c) or re.search(r"转账|汇款|付款|扫码|密码|银行卡", c.key):
+            continue
+        # A fourth sentence may only be shown if adjacent to an existing citation.
+        if c not in selected:
+            if len(quotes) < 3:
+                quotes.append(dict(page=page, text=c.text))
+            else:
+                previous = quotes[-1]
+                left = source[:pos].rstrip()
+                if previous["page"] != page or not left.endswith(previous["text"]):
+                    continue
+                previous["text"] = source[len(left) - len(previous["text"]) : offset]
+        actions.append(c.display.rstrip("。；;") + "。")
+    if actions:
+        point["action"] = "".join(actions)
 
 
 def build_reading(doc):
@@ -485,16 +673,21 @@ def build_reading(doc):
     selected = {}
     seen = set()
     for name in order.split():
+        if name == "fee" and sum("总价" in c.key for c in clauses) > 1:
+            name = "quotes"
         matches = _pick(name, clauses)
         if not matches or (
             name in {"fee", "deadline", "penalty", "coverage"} and all(c in seen for c in matches)
         ):
             continue
         selected[name] = matches
-        points.append(_point(name, matches))
+        point = _point(name, matches)
+        if name == "notice":
+            _notice_actions(point, matches, clauses, pages)
+        points.append(point)
         seen.update(matches)
     review = []
-    blank = any(_OPEN.search(c.key) for c in seen)
+    blank = any(p["status"] == "open" for p in points)
     if blank:
         review.append("对着原件检查空格和选框。扫描或转成文字时，手写内容和勾选可能没有保留下来。")
     if topic == "lease":
@@ -514,6 +707,8 @@ def build_reading(doc):
         points.append(
             dict(
                 key="general",
+                status="check",
+                brief="请先确认这份文件适用于谁。",
                 title="文件适用于谁",
                 plain="还没读出明确的金额、期限或办理要求。请先对照下面的原文和文件标题。",
                 action="找出发件单位、日期和适用对象，再确认是否需要自己办理。",

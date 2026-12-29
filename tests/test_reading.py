@@ -15,6 +15,8 @@ def read(*pages, topic="lease", scope=""):
     for point in reading["points"]:
         assert point["title"] and point["plain"] and point["action"]
         assert point["ask"].endswith("？")
+        assert point["status"] in {"open", "check", "stated"}
+        assert point["brief"].endswith("。") and len(point["brief"]) <= 30
         assert 1 <= len(point["quotes"]) <= 3
         for q in point["quotes"]:
             assert 1 <= q["page"] <= len(pages)
@@ -43,6 +45,11 @@ def test_realistic_empty_fields_are_not_promises():
     assert "45" in card(r, "到期")["plain"] and "出租方" in card(r, "到期")["plain"]
     assert "45" not in card(r, "提前")["plain"] and "第六条" in card(r, "提前")["plain"]
     assert any("2" in comment for comment in r["review"])
+    assert card(r, "押金")["status"] == "open" and "3" not in card(r, "押金")["brief"]
+    assert "45" not in card(r, "提前")["brief"]
+    renewal = card(r, "到期")
+    assert renewal["status"] == "open" and "45" in renewal["brief"]
+    assert "出租方" in renewal["brief"] and "未填" in renewal["brief"]
 
 
 def test_actual_lease_keeps_timing_negation_and_conditions():
@@ -117,3 +124,96 @@ def test_notice_separates_the_title_and_restoration_time():
     notice = next(r for r in examples() if r["id"] == "service-notice")
     text = read(notice["text"], topic="general")["points"][0]["plain"]
     assert chr(92) + "n" not in text and "1 号楼" in text and "下午 3 点" in text
+
+
+@pytest.mark.parametrize(
+    ("topic", "source", "key", "status", "details"),
+    [
+        ("lease", "月租金为6,340元，按季支付。", "rent", "stated", ["6,340元", "按季"]),
+        ("lease", "租金另议。押金金额待定。", "deposit", "check", ["确认"]),
+        ("lease", "押金金额为____元，交房后【3】【 】日退。", "deposit", "open", ["待确认"]),
+        ("lease", "提前退租时，押金不予退还。", "exit", "stated", ["提前退租", "不予退还"]),
+        ("lease", "押金为 1 200 元。", "deposit", "check", ["确认"]),
+        (
+            "handbook",
+            "试用期为三个月。转正后月薪为23,000港元。",
+            "pay",
+            "stated",
+            ["转正后", "23,000港元", "三个月"],
+        ),
+        ("handbook", "员工离职须提前两周通知经理。", "resign", "stated", ["两周", "通知经理"]),
+        (
+            "general",
+            "因管道维修，8号楼将于9月10日早上7点停水。预计当天上午8点恢复供水。",
+            "notice",
+            "stated",
+            ["8号楼", "9月10日", "7点", "预计", "8点"],
+        ),
+        ("general", "请于3月6日下午四点前提交申请。", "deadline", "stated", ["3月6日", "四点前"]),
+        ("general", "物业费每月300元。", "fee", "stated", ["每月300元"]),
+        (
+            "general",
+            "服务将自动续费。取消须提前48小时申请。",
+            "refund",
+            "stated",
+            ["自动续费", "48小时"],
+        ),
+        (
+            "travel",
+            "住宿限额为每晚800港元。超出部分不予报销。",
+            "expense",
+            "stated",
+            ["每晚800港元", "不予报销"],
+        ),
+        ("warranty", "签收日期：2026年2月3日。", "warranty", "check", ["2026年2月3日", "待确认"]),
+        ("warranty", "产品自签收之日起保修18个月。", "warranty", "stated", ["签收", "18个月"]),
+        ("warranty", "进水不在保修范围。", "coverage", "stated", ["不在保修范围"]),
+        ("general", "社区公告，服务中心联系方式见附件。", "general", "check", ["确认"]),
+    ],
+)
+def test_brief_reports_only_supported_conditions(topic, source, key, status, details):
+    points = read(source, topic=topic)["points"]
+    item = next(p for p in points if p["key"] == key)
+    assert item["status"] == status
+    assert all(v in item["brief"] for v in details)
+    if status != "stated":
+        assert "1200" not in item["brief"] and "3日退" not in item["brief"]
+
+
+def test_deposit_preserves_start_and_business_days():
+    point = card(
+        read(
+            "承租方交付押金 4,200 元，存入押金托管账户。合同期满或解除后，出租方在承租人返还住房后 7 个工作日内退还剩余押金。"
+        ),
+        "押金",
+    )
+    assert all(part in point["brief"] for part in ["4,200元", "交房后", "7个工作日内", "余款"])
+
+
+def test_prices_keep_own_sources_and_do_not_cross_pages():
+    first = "甲公司首年总价12,000港元，含首次上门安装服务。"
+    second = "乙公司首年总价16,000港元，含三次上门安装服务。"
+    point = read(first + second, topic="general")["points"][0]
+    assert point["status"] == "stated"
+    assert "甲公司12,000港元" in point["brief"] and "乙公司16,000港元" in point["brief"]
+    assert len(point["quotes"]) == 2
+    for pages in ([first, second], [first + second.replace("首年", "每月")]):
+        assert read(*pages, topic="general")["points"][0]["status"] == "check"
+
+
+def test_notice_actions_keep_preparation_and_conditional_contact():
+    notice = next(row for row in examples() if row["id"] == "service-notice")
+    point = read(notice["text"], topic="general")["points"][0]
+    assert "请提前储备生活用水。" in point["action"]
+    assert "若复水后仍然没有水，请联系小区物业服务台。" in point["action"]
+    assert any(point["action"] in q["text"] for q in point["quotes"])
+    assert "预计" in point["brief"] and "下午3点" in point["brief"]
+
+
+def test_actions_come_from_this_notice_only():
+    text = "北区周一上午停电。请提前给手机充电。若复电后仍有故障，请致电北区维修中心。"
+    point = read(text, "若投递失败，请联系快递员。", topic="general")["points"][0]
+    assert point["action"] == "请提前给手机充电。若复电后仍有故障，请致电北区维修中心。"
+    assert all(q["page"] == 1 for q in point["quotes"])
+    point = read("周一上午停水。\n\n## 其他事项\n请联系快递员。", topic="general")["points"][0]
+    assert not any(word in point["action"] for word in ("储备", "物业", "快递", "联系"))

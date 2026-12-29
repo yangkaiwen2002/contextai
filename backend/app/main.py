@@ -19,9 +19,17 @@ from .library import examples, references
 from .pipeline.embedder import get_embedder
 from .retrieval.workspace import detect, search
 from .services import workspace_db as db
-from .services.answers import close_model, explain_clause, generate, providers
+from .services.answers import (
+    allowed_sources,
+    close_model,
+    excludes_web,
+    explain_clause,
+    explicit_scope,
+    generate,
+    providers,
+)
 from .services.comparison import compare
-from .services.documents import MAX_FILE, extract, passages
+from .services.documents import MAX_FILE, extract_with_info, ocr_available, passages
 from .services.reading import build_reading
 from .services.verification import verify
 from .services.web import check, public_query
@@ -54,7 +62,7 @@ async def lifespan(app):
     close_model()
 
 
-app = FastAPI(title="ContextAI", version="4.1", lifespan=lifespan)
+app = FastAPI(title="ContextAI", version="4.2", lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
 
@@ -133,6 +141,7 @@ def workspace():
     return dict(
         documents=[d for d in docs if not d["sample"]] + [d for d in reversed(docs) if d["sample"]],
         providers=providers(),
+        local_ocr=ocr_available(),
         embedding=dict(name=e.name, available=e.available, dimension=e.dimension),
         scopes=SCOPES,
         total=len(collection()),
@@ -178,13 +187,14 @@ def expand_reading(key: str, index: int):
 @app.post("/api/upload")
 def upload(file: UploadFile, role: Literal["reference", "document"] = Form("document")):
     title = (file.filename or "").replace("\\", "/").split("/")[-1].strip()[-180:]
-    pages = extract(title, file.file.read(MAX_FILE + 1))
+    pages, ocr_pages = extract_with_info(title, file.file.read(MAX_FILE + 1))
     doc = dict(
         id=db.new_id(),
         title=title,
         role=role,
         sample=False,
         pages=pages,
+        ocr_pages=ocr_pages,
         questions=[],
         **detect("\n".join(pages), title),
     )
@@ -259,6 +269,7 @@ class Ask(BaseModel):
     public_terms: str = Field(default="", max_length=100)
     top_k: int = Field(default=6, ge=2, le=10)
     point: int | None = Field(default=None, ge=0)
+    document_only: bool = False
 
 
 def follow_up(q):
@@ -276,12 +287,26 @@ def pipeline(req):
     d = document(req.doc_id)
     prior = db.history(req.doc_id, req.session_id)
     point = reading_point(d, req.point) if req.point is not None else None
-    previous = prior[-1]["question"] if prior and point is None and follow_up(req.query) else ""
+    last = prior[-1] if prior else {}
+    last_point = last.get("reading_point", {})
+    same_context = (not point and not last_point) or (
+        point and last_point.get("key") == point["key"]
+    )
+    previous = last["question"] if last and same_context and follow_up(req.query) else ""
+    # Apply source restrictions before any search, including progress events.
+    requested = explicit_scope(req.query)
+    scope = "document" if req.document_only else requested
+    online = req.online and scope not in ("knowledge", "document") and not excludes_web(req.query)
+    if requested and scope != requested:
+        scope = "conflict"
+    if scope and last.get("source_scope") != scope:
+        previous = ""
     # The latest question comes first. History never broadens the selected document or scope.
     query = req.query + (" " + previous[:160] if previous else "")
     if point and point["title"] not in query:
         query += " " + point["title"]
-    docs, refs = passages(d), collection(d)
+    docs = passages(d) if scope in (None, "document") else []
+    refs = collection(d) if scope in (None, "knowledge") else []
     yield dict(
         event="scope",
         reason=d["reason"],
@@ -300,7 +325,7 @@ def pipeline(req):
     # When a reader asks about a card, keep that exact passage even if another
     # clause uses similar words. The passage never becomes the public search query.
     selected = []
-    if point:
+    if point and scope in (None, "document"):
         for i, quote in enumerate(point["quotes"][:3]):
             selected.append(
                 dict(
@@ -334,13 +359,15 @@ def pipeline(req):
         if header and all(r["id"] != header["id"] for r in hits):
             hits.append(header)
     retrieval_ms = round((time.perf_counter() - search_start) * 1000)
-    words = (req.public_terms or public_query(d, query)) if req.online else ""
+    words = (req.public_terms or public_query(d, query)) if online else ""
     yield dict(event="retrieved", sources=hits, public_query=words, retrieval_ms=retrieval_ms)
-    if req.online:
+    if online:
         web, addition = check(d, words, req.query, hits)
         hits.extend(addition)
     else:
         web = dict(status="off", results=[], query="")
+    if requested:
+        hits = allowed_sources(req.query, hits)
     yield dict(event="evidence", web=web, sources=hits)
     claims, call = generate(req.provider, req.query, previous, hits) if hits else ([], None)
     answer = "\n".join(f"{c['text']} [{c['source']}]" for c in claims)
@@ -350,14 +377,17 @@ def pipeline(req):
             if re.search("[a-zA-Z]", req.query) and not re.search("[一-鿿]", req.query)
             else "没有找到足够依据。请核对文档范围、换个关键词，或补充相关资料。"
         )
+        if scope == "conflict":
+            answer = "您选了只看文件，但问题要求查其他资料。请更改资料范围后再问。"
     result = dict(
         event="answer",
+        source_scope=scope or "all",
         session_id=req.session_id,
         question=req.query,
         search_query=query,
         answer=answer,
         claims=claims,
-        comparisons=compare(req.query, hits),
+        comparisons=[] if scope else compare(req.query, hits),
         status=("excerpt" if req.provider == "extract" else "answered")
         if claims
         else "insufficient",
@@ -373,7 +403,7 @@ def pipeline(req):
     )
     # Separate the reading that prompted this question from the generated reply.
     if point:
-        result["reading_point"] = dict(index=req.point, title=point["title"])
+        result["reading_point"] = dict(index=req.point, key=point["key"], title=point["title"])
     db.save_turn(req.doc_id, req.session_id, result)
     yield result
 

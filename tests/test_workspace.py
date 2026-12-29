@@ -450,3 +450,78 @@ def test_uploaded_reference_is_not_another_contract(client):
     d = upload(client, "押金约定", "范本.txt", role="reference")
     assert view(client, d["id"])["reading"] is None
     assert client.post(f"/api/documents/{d['id']}/reading/0/explain").status_code == 404
+
+
+def test_stream_file_only_does_not_search_or_expose_references(client, monkeypatch):
+    check = Mock(side_effect=AssertionError("web request"))
+    monkeypatch.setattr(main, "check", check)
+    for question, only in (("只看这份合同，押金多少？", False), ("押金几天能退？", True)):
+        response = ask(
+            client, "lease-bj", question, point=0, online=True, document_only=only,
+            stream=True, public_terms="do not send",
+        )
+        events = [json.loads(line) for line in response.text.splitlines()]
+        assert [r["event"] for r in events] == ["scope", "retrieved", "evidence", "answer"]
+        assert all(s["kind"] == "document" for r in events for s in r.get("sources", []))
+        assert events[1]["public_query"] == ""
+        result = events[-1]
+        assert result["source_scope"] == "document" and result["web"]["status"] == "off"
+        assert result["sources"] and result["ref_count"] == 0 and result["comparisons"] == []
+    check.assert_not_called()
+
+
+def test_source_limits_and_conflicts(client, monkeypatch):
+    check = Mock(side_effect=AssertionError("web request"))
+    monkeypatch.setattr(main, "check", check)
+    r = ask(client, "lease-bj", "只查知识库，押金怎么退？", online=True, point=0).json()
+    assert r["source_scope"] == "knowledge" and r["doc_count"] == 0 and r["sources"]
+    assert all(s["kind"] == "official" for s in r["sources"])
+    for question in ("只查知识库，押金呢？", "只看网页，押金怎么退？"):
+        r = ask(client, "lease-bj", question, document_only=True, online=True, point=0).json()
+        assert r["source_scope"] == "conflict" and r["status"] == "insufficient"
+        assert r["sources"] == [] and r["web"]["status"] == "off"
+    r = ask(client, "lease-bj", "只看网页，押金怎么退？", online=False).json()
+    assert r["sources"] == [] and r["status"] == "insufficient"
+    check.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "query", ["不要联网，押金怎么退？", "只看合同和知识库，押金呢？", "No web search, deposit?"]
+)
+def test_no_public_lookup_when_asked(client, monkeypatch, query):
+    check = Mock(side_effect=AssertionError("web request"))
+    monkeypatch.setattr(main, "check", check)
+    r = ask(client, "lease-bj", query, online=True).json()
+    assert r["web"]["status"] == "off" and r["doc_count"] and r["ref_count"]
+    check.assert_not_called()
+
+
+def test_web_scope_retains_only_matching_evidence(client, monkeypatch):
+    data = [dict(kind="web", title=host, text="押金退还") for host in ["Example", "Other"]]
+    check = Mock(return_value=({"status": "searched", "results": []}, data))
+    monkeypatch.setattr(main, "check", check)
+    r = ask(client, "lease-bj", "只引用 Example 中文网页，押金怎么退？", online=True, point=0).json()
+    assert r["source_scope"] == "web" and r["doc_count"] == r["ref_count"] == 0
+    assert r["sources"] == data[:1] and r["claims"][0]["source"] == 1
+
+
+def test_point_context_survives_followups_but_not_a_switch(client):
+    key = "lease-bj"
+    params = dict(session_id="read", point=0, document_only=True)
+    first = ask(client, key, "什么时候付款？", **params).json()
+    assert first["reading_point"]["key"] == view(client, key)["reading"]["points"][0]["key"]
+    second = ask(client, key, "那需要收据吗？", **params).json()
+    assert first["question"] in second["search_query"]
+    third = ask(client, key, "那还要做什么？", **{**params, "point": 1}).json()
+    assert second["question"] not in third["search_query"]
+    result = ask(client, key, "那我呢？", session_id="read", document_only=True).json()
+    assert third["question"] not in result["search_query"]
+
+
+def test_photo_pages_survive_upload_view_and_reading(client, monkeypatch):
+    text = "住房租赁合同。房屋坐落：北京市。押金为 4800 元。"
+    monkeypatch.setattr(documents, "recognize", lambda data: [text])
+    d = upload(client, b"photo", "phone.jpg")
+    result = view(client, d["id"])
+    assert result["ocr_pages"] == d["ocr_pages"] == [1]
+    assert result["pages"] == [text] and result["reading"]["points"][0]["key"] == "deposit"

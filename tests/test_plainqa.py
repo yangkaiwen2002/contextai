@@ -184,3 +184,84 @@ def test_comparison_preserves_the_balance_even_when_rent_is_refunded_too(local):
     local({"claims": [{"source": 1, "text": "当地规定押金要等多久？" + text}]})
     claims, _ = answers.generate("local", "押金要等多久？", "", [item])
     assert [c["text"] for c in claims] == [text.replace("退还押金", "退还剩余押金")]
+
+
+@pytest.mark.parametrize(
+    "query,scope",
+    [
+        ("只看这份合同，房租多少？", "document"),
+        ("只根据原文回答。", "document"),
+        ("只按文件，哪天能拿钥匙？", "document"),
+        ("不要查网络只看合同", "document"),
+        ("僅根據這份租約解釋一下。", "document"),
+        ("Only use this document to answer my question.", "document"),
+        ("Use only my uploaded lease.", "document"),
+        ("Based solely on the attached file, what do I owe?", "document"),
+        ("Read the agreement only.", "document"),
+        ("Only use this document and do not search the web.", "document"),
+        ("Only use this document and explain what the contract says.", "document"),
+        ("只看这份合同，再说明一下合同里的期限。", "document"),
+        ("只查本地知识库", "knowledge"),
+        ("Only cite the knowledge base.", "knowledge"),
+        ("仅使用中文网页", "web"),
+        ("Please only use the web.", "web"),
+        ("请只引用 Example 中文网页原文", "web"),
+        ("单独说说合同和当地规定有什么区别。", None),
+        ("请只看合同和知识库，分开说。", None),
+        ("只看知识库和原文。", None),
+        ("只根据合同，也参考当地规定。", None),
+        ("不要只看合同，还要核对网上资料。", None),
+        ("不要查网络", None),
+        ("Use only the agreement and the knowledge base.", None),
+        ("Do not only use this document.", None),
+    ],
+)
+def test_single_source_scope(query, scope):
+    assert answers.explicit_scope(query) == scope
+
+
+def test_filter_preserves_identity_and_separates_kb_from_search_results():
+    rows = [
+        row("document", "正文"),
+        row("official", "内置官网摘要"),
+        row("personal", "上传的参考资料"),
+        row("example", "示例资料"),
+        row("web", "官网原文", "Info | Example"),
+        row("web", "English article", "Info | Example"),
+    ]
+    limited = answers.allowed_sources("仅参考知识库", rows)
+    assert limited == rows[1:4]
+    assert all(a is b for a, b in zip(limited, rows[1:4]))
+    assert answers.allowed_sources("只看这份合同", rows) == [rows[0]]
+    assert answers.allowed_sources("只引用 Example 中文网页", rows) == [rows[4]]
+    assert answers.allowed_sources("只引用网页", rows) == rows[4:]
+    assert answers.allowed_sources("请比较两者", rows) == rows
+    assert answers.allowed_sources("只引用网页", rows[:4]) == []
+
+
+def test_deposit_payment_and_refund_deadlines_cannot_be_swapped(local):
+    rows = [
+        row("document", "租客应当在 年 月 日之前向房东支付押金。"),
+        row("document", "交房后【 】个工作日内退还押金。"),
+    ]
+    payment = {"source": 1, "text": "押金支付日期没填，无法确定具体时间。"}
+    refund = {"source": 2, "text": "返还押金的天数没填。"}
+    local({"claims": [payment, refund]})
+    assert answers.generate("local", "押金什么时候退还？", "", rows)[0] == [refund]
+    assert answers.generate("local", "押金怎么交？", "", rows)[0] == [payment]
+    assert answers.generate("local", "押金交多少，怎样退？", "", rows)[0] == [payment, refund]
+
+
+def test_placeholder_is_not_a_promised_refund_deadline(local):
+    text = (
+        "押金除用于抵扣应付费用外，剩余部分应在自房屋交还之日起【3】【 】个工作日内如数返还承租人。"
+    )
+    vague = "押金剩余部分应在自房屋交还之日起（数值未选定）个工作日内如数返还承租人。"
+    local({"claims": [dict(source=1, text=vague)]})
+    claims, _ = answers.generate("local", "押金几天退？", "", [row("document", text)])
+    assert "还看不出" in claims[0]["text"] and "剩余押金" in claims[0]["text"]
+    assert "交还房子" in claims[0]["text"] and "3" not in claims[0]["text"]
+    agreed = "交还房屋后3个工作日内退还剩余押金。"
+    local({"claims": [dict(source=1, text=agreed)]})
+    claims, _ = answers.generate("local", "要等几天？", "", [row("document", agreed)])
+    assert claims[0]["text"] == agreed
