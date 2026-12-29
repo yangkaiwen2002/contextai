@@ -163,15 +163,23 @@ async function api(path, opts = {}) {
   return json
 }
 function page(key) {
+  if (!$('reader').hidden) stopSpeaking()
+  if ($('dialog').open) close()
+  const hash =
+    key === 'reader' || key === 'chat' ? '#' + key + '/' + state.doc.id : ''
+  if (location.hash !== hash)
+    history.replaceState(null, '', location.pathname + location.search + hash)
+  $('model').hidden = key !== 'chat'
+  document.body.dataset.view = key
   document
     .querySelectorAll('nav button')
     .forEach((b) =>
       b.classList.toggle(
         'on',
-        b.dataset.page === (key === 'chat' ? 'home' : key),
+        b.dataset.page === (['chat', 'reader'].includes(key) ? 'home' : key),
       ),
     )
-  for (const name of ['home', 'chat', 'library', 'bench'])
+  for (const name of ['home', 'reader', 'chat', 'library', 'bench'])
     $(name).hidden = key !== name
   if (key === 'home' && state.ws) landing()
   if (key === 'library') loadLibrary()
@@ -233,11 +241,12 @@ async function init(preferred) {
     state.ws.documents.find(
       (d) => d.id === (preferred || localStorage.getItem('last-doc')),
     ) || state.ws.documents[0]
-  if (preferred && doc) await selectDoc(doc.id)
+  if (preferred && doc?.id === preferred)
+    await selectDoc(doc.id, location.hash === '#chat/' + doc.id)
   else page('home')
 }
 let seq = 0
-async function selectDoc(id) {
+async function selectDoc(id, chat = false) {
   const n = ++seq
   const d = await api('documents/' + id)
   if (n !== seq) return
@@ -260,6 +269,17 @@ async function selectDoc(id) {
   drawTitle()
   renderFeed()
   evidence()
+  $('backread').hidden = !d.reading?.points?.length
+  $('backread').innerHTML = btn(
+    'reader',
+    ic('handbook') + '返回逐条解读',
+    'secondary',
+  )
+  if (d.reading?.points?.length && !chat)
+    return openReading(
+      true,
+      location.hash === opened?.[0] ? Number(opened[2]) - 1 : 0,
+    )
   page('chat')
 }
 function drawTitle() {
@@ -275,7 +295,7 @@ function questions() {
     (r) => r.sample && r.topic === d.topic && r.scope === d.scope,
   )
   return [
-    '这份文件的主要内容是什么？',
+    '这份文件里，我最需要留意什么？',
     ...(similar?.questions.slice(0, 2) || [
       '有哪些重要日期和金额？',
       '我需要准备哪些材料？',
@@ -318,10 +338,31 @@ function turnHTML(t, i) {
         `<div class="compare"><b>${ic('inspect')} 条款对照</b><br>${esc(x.text)} ${x.sources.map((n) => cite(n, i)).join('')}</div>`,
     )
     .join('')
+  const refPoint = t.reading_point
+  const attached = refPoint && state.doc.reading?.points[refPoint.index]
+  const from = (r) =>
+    ({
+      document: '您这份文件',
+      official: '参考资料',
+      personal: '您的资料',
+      web: '网上查到的原文',
+      example: '示例资料',
+    })[r.kind]
+  const context =
+    attached &&
+    attached.title === refPoint.title &&
+    !t.claims.some((c) => t.sources[c.source - 1]?.kind === 'document') &&
+    t.claims.length &&
+    !/(只|仅)(能|想|需要)?(根据|按|引用|用|从|考虑|参考|依据|看|读)/.test(
+      t.question,
+    )
+      ? `<div class="guide-context"><b>您正在看的条款</b><p>${esc(attached.plain)} ${attached.quotes.map((q, k) => (t.sources[k]?.text === q.text ? cite(k + 1, i) : '')).join('')}</p></div>`
+      : ''
   return `<article class="turn"><div class="ask">${esc(t.question)}</div><div class="answername"><img src="/mark.svg" alt="">ContextAI <small>${esc(model)}</small></div>
- ${t.claims.length ? t.claims.map((c) => `<p>${esc(c.text)}${cite(c.source, i)}</p>`).join('') : `<p>${esc(t.answer)}</p>`}
+ ${context}
+ ${t.claims.length ? t.claims.map((c, j) => `${j === 0 || t.sources[t.claims[j - 1].source - 1].kind !== t.sources[c.source - 1].kind ? '<b class="claim-from">' + from(t.sources[c.source - 1]) + '</b>' : ''}<p>${esc(c.text)}${cite(c.source, i)}</p>`).join('') : `<p>${esc(t.answer)}</p>`}
  ${comparison}
- <div class="line">${btn('turn', ic('books') + t.sources.length + ' 条来源', 'textbtn', `data-i="${i}"`)}
+ <div class="line">${btn('turn', ic('books') + '查看资料', 'textbtn', `data-i="${i}"`)}
  ${btn('process', ic('layers') + '检索过程', 'textbtn', `data-i="${i}"`)}
  ${btn('copy', ic('copy'), 'icon', `title="复制回答与来源" data-i="${i}"`)}
  <span class="fine">${(t.latency_ms / 1000).toFixed(2)} s</span></div></article>`
@@ -365,7 +406,7 @@ function evidence(t = active()) {
         ? btn('more', '查看相关知识库 ' + ic('arrow'))
         : '<p class="muted">暂无匹配资料。请核对适用范围，或在知识库添加自己的参考文件。</p>')
   } else {
-    const titles = { sources: '引用资料', web: '联网搜索', trace: '检索过程' }
+    const titles = { sources: '相关资料', web: '联网搜索', trace: '检索过程' }
     b = `<div class="tabs">${Object.keys(titles)
       .map((k) =>
         btn('tab', titles[k], state.tab === k ? 'on' : '', `data-k="${k}"`),
@@ -432,7 +473,14 @@ function evidence(t = active()) {
         b +=
           '<p class="note">未取得可用的搜索结果。已单独核对可访问的原始链接。</p>'
       b += t.sources.length
-        ? t.sources.map((r, i) => sourceCard(r, i)).join('')
+        ? t.sources
+            .map(
+              (r, i) =>
+                (t.claims.some((c) => c.source === i + 1)
+                  ? '<span class="used">回答引用了这条</span>'
+                  : '') + sourceCard(r, i),
+            )
+            .join('')
         : '<p class="note">暂未找到匹配资料。</p>'
     }
   }
@@ -464,7 +512,7 @@ function showPanel() {
   $('chat').classList.add('showRight')
   drawTitle()
 }
-async function ask(q) {
+async function ask(q, point = null) {
   if (state.busy || !q.trim()) return
   state.busy = true
   const d = state.doc,
@@ -476,6 +524,7 @@ async function ask(q) {
       provider: state.provider,
       online: state.online,
       public_terms: state.terms,
+      point,
     }
   if (!state.turns.length) $('feed').innerHTML = ''
   $('feed').insertAdjacentHTML(
@@ -641,8 +690,7 @@ async function upload(files, role) {
         ' 份' +
         (role === 'reference' ? '知识库资料' : '文档'),
     )
-    if ((last.topic !== 'general' && !last.scope) || role === 'reference')
-      routeEditor()
+    if (role === 'reference') routeEditor()
   }
   if (errors.length)
     modal('部分文件未导入', errors.map((e) => '<p>' + esc(e) + '</p>').join(''))
@@ -724,6 +772,7 @@ async function action(b) {
     d = state.doc
   if (state.busy && !['home', 'close', 'pending', 'panel'].includes(a))
     return toast('正在处理当前请求，请稍候。')
+  if (await readerAction(b)) return
   switch (a) {
     case 'home':
       return page('home')
@@ -732,6 +781,8 @@ async function action(b) {
       $('files').click()
       return
     case 'all':
+      if (!state.ws.documents.some((d) => !d.sample))
+        return toast('还没有文件，点上传文件开始。')
       return modal(
         '全部文件',
         state.ws.documents
@@ -748,6 +799,22 @@ async function action(b) {
       return selectDoc(id)
     case 'suggest':
       return ask(questions()[i])
+    case 'tools':
+      return modal(
+        '更多功能',
+        btn(
+          'models',
+          '回答方式 · ' +
+            esc(state.ws.providers[state.provider].name) +
+            ic('go'),
+          'choice',
+        ) +
+          btn('bench', '检索评估' + ic('chart'), 'choice') +
+          btn('all', '我的文件' + ic('general'), 'choice') +
+          '<p class="note">上传后先在这台设备上整理要点。追问时可以选择是否联网，也可以在回答方式里切换模型。</p>',
+      )
+    case 'bench':
+      return page('bench')
     case 'models':
       return showModels()
     case 'provider':
@@ -803,6 +870,8 @@ async function action(b) {
       )
     case 'remove':
       await api('documents/' + d.id, { method: 'DELETE' })
+      localStorage.removeItem('checked-' + d.id)
+      state.doc = null
       close()
       return init()
     case 'clear':
@@ -827,6 +896,7 @@ async function action(b) {
         body: JSON.stringify(body),
       })
       close()
+      localStorage.removeItem('checked-' + d.id)
       return init(d.id)
     }
     case 'librow':
@@ -954,22 +1024,28 @@ $('topic').onchange = () => {
 }
 $('scope').onchange = $('libmode').onchange = loadLibrary
 updateScopes()
-init().catch((e) => {
-  $('feed').innerHTML =
-    '<p class="note">加载工作台失败 · ' +
-    esc(e.message) +
-    '。请检查本地服务并刷新。</p>'
-})
+const opened = location.hash.match(
+  /^#(?:reader|chat)\/([A-Za-z0-9_-]+)(?:\/(\d+))?$/,
+)
+window.addEventListener('DOMContentLoaded', () =>
+  init(opened?.[1]).catch((e) => {
+    $('home').innerHTML =
+      '<p class="note">加载工作台失败 · ' +
+      esc(e.message) +
+      '。请检查本地服务并刷新。</p>'
+  }),
+)
 
 const examplesMap = [
-  ['project-notes', '会议纪要', '提取发布决定、负责人和截止时间', 'chat'],
-  ['api-v2', '技术文档', '按接口版本查分页、限流与重试规则', 'api'],
-  ['retrieval-study', '实验报告', '对比不同检索方案的指标与代价', 'chart'],
-  ['vendor-quotes', '供应商报价', '核对首年费用与服务范围', 'layers'],
-  ['handbook-hk', '员工手册', '按所属办公室查远程办公与培训政策', 'handbook'],
-  ['travel-hk', '差旅报销', '比对实际费用和报销上限', 'travel'],
-  ['warranty-plus', '产品保修', '查找保障范围和寄修要求', 'warranty'],
-  ['lease-bj', '住房租约', '对照合同条款与房屋所在地法规', 'lease'],
+  ['lease-bj', '租房合同', '房租怎么交，押金能退多少？', 'lease'],
+  ['service-notice', '小区通知', '停水影响哪几栋楼，几点恢复？', 'time'],
+  ['warranty-plus', '产品保修', '坏了找谁修，寄回去要带什么？', 'warranty'],
+  ['travel-hk', '出差报销', '哪些钱能报，要留什么凭证？', 'travel'],
+  ['handbook-hk', '员工手册', '怎样申请在家办公和培训？', 'handbook'],
+  ['vendor-quotes', '供应商报价', '首年费用里包含哪些服务？', 'layers'],
+  ['project-notes', '会议纪要', '谁负责，什么时候做完？', 'chat'],
+  ['api-v2', '技术文档', '遇到请求限制，什么时候重试？', 'api'],
+  ['retrieval-study', '实验报告', '哪种方法找得准，代价是多少？', 'chart'],
 ]
 function ordered() {
   const docs = state.ws.documents,
@@ -992,8 +1068,8 @@ function landing() {
       `data-id="${d.id}" title="${esc(d.title)}"`,
     )
   $('home').innerHTML =
-    `<div class="welcome"><div><h1>读懂文档，核对依据</h1><p>上传文件，结合知识库与公开网页提问。每条引用都能回到来源。</p>
- <div class="line">${btn('chooseDoc', ic('upload') + '选择文件', 'primary')}<span class="fine">或拖入 PDF、DOCX、TXT、MD</span></div></div><img src="/reading.svg" alt=""></div>
+    `<div class="welcome"><div><h1>看不懂的条款，帮您逐条讲清楚</h1><p>上传合同、通知或保修单，直接看重点。每一条都告诉您是什么意思、接下来怎么办。</p>
+ <div class="line">${btn('chooseDoc', ic('upload') + '上传文件，帮我读', 'primary')}<span class="fine">也可拖入 PDF、Word（.docx）、TXT 或 MD<br>文件保存在本机，请上传能选中文字的文件。</span></div></div><img src="/reading.svg" alt=""></div>
  ${
    mine.length
      ? `<div class="spread"><h2>我的文件</h2>${btn('all', '全部文件 ' + ic('arrow'))}</div><div class="myfiles">${mine
@@ -1009,7 +1085,7 @@ function landing() {
          .join('')}</div>`
      : ''
  }
- <div class="spread"><h2>试用示例</h2><span class="fine">${docs.length - mine.length} 份虚构文档 · 可切换地区、版本和方案</span></div>
+ <div class="spread"><h2>没有文件？先试一份</h2><span class="fine">${docs.length - mine.length} 份虚构示例</span></div>
  <div class="gallery">${group
    .map(([id, title, description, icon]) => {
      const d = docs.find((d) => d.id === id),
@@ -1020,5 +1096,5 @@ function landing() {
      return `<section class="scene"><button data-action="doc" data-id="${id}" class="openScene"><div class="spread"><span class="file ${d.topic}">${ic(icon)}</span>${ic('go')}</div><b>${title}</b><p>${description}</p></button><div class="variants">${variants.length ? variants.map(docBtn).join('') : btn('doc', esc(nice(d.title).split(' · ')[0]), 'variant', `data-id="${id}"`)}</div></section>`
    })
    .join('')}</div>
- <div class="homefoot"><span>${ic('lock')} 文件保存在本机 · 联网可关闭</span><a href="/docs" target="_blank" rel="noopener">API 文档 ${ic('external')}</a></div>`
+ <div class="homefoot"><span>${ic('lock')} 文件保存在本机 · 追问时可关闭联网</span><a href="/docs" target="_blank" rel="noopener">API 文档 ${ic('external')}</a></div>`
 }

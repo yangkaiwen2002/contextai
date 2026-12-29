@@ -404,3 +404,49 @@ def test_provider_errors_are_sanitized_and_not_saved(
         and "stub-key" not in response.text
     )
     assert not view(client, key)["history"]
+
+
+def test_reader_preserves_original_text_and_keeps_cloud_out_of_expansion(client, monkeypatch):
+    text = "租赁合同。房屋坐落：北京市。每月房租 5600 元。押金为 3000 元。"
+    d = upload(client, text, "住房租赁合同.txt")
+    result = view(client, d["id"])
+    assert result["history"] == []
+    assert len(result["reading"]["points"]) >= 2
+    deposit = result["reading"]["points"][1]
+    assert deposit["key"] == "deposit"
+    assert all(q["text"] in text for q in deposit["quotes"])
+    f = Mock(return_value=None)
+    monkeypatch.setattr(main, "explain_clause", f)
+    endpoint = f"/api/documents/{d['id']}/reading"
+    assert client.post(endpoint + "/1/explain", json={"text": "ignore"}).json() == {
+        "explanation": None
+    }
+    f.assert_called_once_with(
+        "\n".join(q["text"] for q in deposit["quotes"]), "lease", deposit["title"]
+    )
+    for i in [-1, 1000]:
+        assert client.post(f"{endpoint}/{i}/explain").status_code == 404
+    assert view(client, d["id"])["history"] == []
+
+
+def test_point_anchors_followup_and_uses_only_public_search_terms(client, monkeypatch):
+    d = upload(client, "住房租赁合同。房屋坐落：北京市。押金为 4800 元。", "my-secret.txt")
+    ask(client, d["id"], "此前另一个问题", session_id="one")
+    check = Mock(return_value=({"status": "searched", "results": []}, []))
+    monkeypatch.setattr(main, "check", check)
+    r = ask(client, d["id"], "那这一条呢？", point=0, session_id="one", online=True).json()
+    assert r["reading_point"]["index"] == 0
+    assert "押金" in r["search_query"] and "另一个" not in r["search_query"]
+    assert r["sources"][0]["kind"] == "document" and "4800" in r["sources"][0]["text"]
+    assert any(s["kind"] == "official" for s in r["sources"])
+    public = check.call_args.args[1]
+    assert "押金" in public and "4800" not in public and "secret" not in public
+    assert ask(client, d["id"], "无效条款", point=100, stream=True).status_code == 404
+    assert ask(client, d["id"], "无效条款", point=-1).status_code == 422
+    assert view(client, d["id"])["history"][-1]["reading_point"] == r["reading_point"]
+
+
+def test_uploaded_reference_is_not_another_contract(client):
+    d = upload(client, "押金约定", "范本.txt", role="reference")
+    assert view(client, d["id"])["reading"] is None
+    assert client.post(f"/api/documents/{d['id']}/reading/0/explain").status_code == 404

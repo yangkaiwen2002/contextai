@@ -9,3 +9,4 @@ test:
 lint:
 	backend/.venv/bin/ruff check backend/app tests
 	node --check frontend/script.js
+	node --check frontend/reader.js

@@ -3,10 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>ContextAI · 文档工作台</title>
+    <title>ContextAI · 帮您读懂文件</title>
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/reader.css" />
     <script src="/script.js" defer></script>
+    <script src="/reader.js" defer></script>
   </head>
   <body>
     <header>
@@ -15,21 +17,25 @@
       </button>
       <nav>
         <button data-page="home" class="on">
-          <i data-i="chat"></i>文档问答
+          <i data-i="handbook"></i>读文件
         </button>
         <button data-page="library">
           <i data-i="books"></i>知识库<span class="count" id="total"></span>
         </button>
-        <button data-page="bench"><i data-i="chart"></i>检索评估</button>
+        <button data-action="tools"><i data-i="settings"></i>更多</button>
       </nav>
       <div class="tools">
-        <button id="model" data-action="models"></button
-        ><button data-action="upload" class="primary">
-          <i data-i="upload"></i>上传文档
+        <button id="model" data-action="models" hidden></button>
+        <button id="large" data-action="large" aria-pressed="false">
+          大字
+        </button>
+        <button data-action="chooseDoc" class="primary">
+          <i data-i="upload"></i>上传文件
         </button>
       </div>
     </header>
     <main id="home" class="page scroll"></main>
+    <main id="reader" class="page scroll" hidden></main>
     <div id="chat" class="layout" hidden>
       <aside id="rail">
         <div class="railhead">
@@ -56,12 +62,13 @@
       </aside>
       <section id="work">
         <div class="subtop" id="subtop"></div>
+        <div id="backread" hidden></div>
         <div id="feed" class="scroll" aria-live="polite"></div>
         <form id="composer">
           <div class="composebox">
             <textarea
               id="question"
-              placeholder="询问这份文档，或核对相关规定…"
+              placeholder="哪里没看懂？直接写在这里…"
               aria-label="问题"
               rows="2"
               maxlength="700"

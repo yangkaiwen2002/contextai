@@ -1,8 +1,8 @@
 # ContextAI
 
-A local document assistant for comparing a file with reference material and checking where an answer came from. Upload a meeting record, a report, a contract or a technical specification. Ask a follow-up question, inspect the ranking signals and open the passage behind a claim.
+ContextAI helps people who find contracts and notices hard to read. Upload a document and get a short, plain-language reading guide in Chinese. Each point explains what the words mean, suggests a next step, gives a question to ask the other party, and links to the original passage. The first screen works without typing a question.
 
-The Chinese-language workspace supports English and Chinese questions. It includes 13 fictional documents across eight scenarios and 80 reference entries. The application runs as a single-user workspace on localhost.
+The single-user workspace runs on localhost. It includes 14 fictional documents and 80 reference entries. Follow-up questions can use English or Chinese.
 
 ## Quick start
 
@@ -18,10 +18,16 @@ Open [the workspace](http://127.0.0.1:8011) or [the interactive API](http://127.
 
 ### Try the workflow
 
-1. Open **会议纪要** and select the first question. Click the numbered reference to view the passage. Ask who owns the regression test.
-2. In **技术文档**, compare the same HTTP 429 question on v1 and v2. The product limits are fictional. The HTTP definition comes from [RFC 6585](https://www.rfc-editor.org/rfc/rfc6585.html#section-4). Open **联网搜索** to inspect the public query and source checks.
-3. In **供应商报价**, ask who ultimately signed. No signatory is specified. Check whether the system declines to invent a name.
-4. Open **知识库** to search independently, or add your own reference material. Pick **检索评估** to rerun the benchmark.
+1. Try **租房合同** for a filled fictional lease. Or download the [Beijing housing lease template](https://www.beijing.gov.cn/fwcj/attachments/67c01d8441ecec12898c8d92.pdf) from the municipal website and upload it with **上传文件，帮我读**. Compare the payment fields with the filled example. An option printed on a form can still be unselected.
+2. Pick the deposit or early move-out section. Use **对照原文** to inspect the original text, then open the highlighted passage in context. **大字** increases text size. **读给我听** uses a locally available Chinese speech voice. **办事清单** opens a printable checklist. Its checkmarks stay in this browser.
+3. **再讲细一点** requests an optional local model explanation. **接着问** starts a question tied to the selected passages. Compare a contract term with a regional rule, then open the numbered citations. Online search uses public topic terms by default. Switch it off in the question dialog to stay offline with the local model.
+4. Try **小区通知**, **产品保修** or **出差报销**. Technical documents keep the question interface. Open **知识库** to browse sources, or **更多 → 检索评估** to run retrieval tests.
+
+### How the reading guide works
+
+- The first reading is a local, rule-based pass over the file. It selects common everyday clauses, keeps their text and page numbers, and separates practical suggestions from quoted obligations. It can miss unusual wording, handwritten changes, tables, exceptions, or ambiguous roles. It does not determine legal rights or guarantee completeness.
+- The optional explanation runs only on the local model. The server retrieves the selected passages by index. Validation checks a supporting quote, amounts, dates and some conditions. An unsupported response leaves the basic guide in place. These checks cannot prove every interpretation.
+- A question tied to a point keeps the original excerpts among its sources alongside independently retrieved references. When a form is incomplete, check the original signed copy. A regional rule may depend on the type of landlord or other facts outside the file.
 
 Files may be UTF-8 Markdown, plain text, text-based PDF or DOCX. The limits are 8 MB, 180,000 extracted characters, 720 passages and 120 PDF pages per file. Scans require prior OCR. DOCX extraction reads the main text and does not reproduce page layout.
 
@@ -74,10 +80,11 @@ curl -s -X POST 'http://127.0.0.1:8011/api/evaluation?mode=keyword'
 | --- | --- |
 | GET /api/workspace | Document inventory and available models |
 | POST /api/upload | Multipart file, role document or reference |
-| GET /api/documents/{id} | Extracted pages, passages, scoped references and history |
+| GET /api/documents/{id} | Original pages, reading guide, scoped references and history |
+| POST /api/documents/{id}/reading/{index}/explain | Optional local explanation of a zero-based reading point |
 | PATCH /api/documents/{id} | Correct topic and scope, invalidate affected history |
 | GET /api/knowledge | Search the catalog by q, topic, scope and mode |
-| POST /api/query/stream | NDJSON events for scope, retrieval, online evidence and answer |
+| POST /api/query/stream | NDJSON events for scope, retrieval, online evidence and answer. Optional zero-based point anchors a follow-up |
 | POST /api/verify/{id} | Check a registered source, without accepting a user-provided URL |
 | GET /api/metrics | Counts and mean latency of retained turns |
 

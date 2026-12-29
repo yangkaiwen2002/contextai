@@ -19,9 +19,10 @@ from .library import examples, references
 from .pipeline.embedder import get_embedder
 from .retrieval.workspace import detect, search
 from .services import workspace_db as db
-from .services.answers import close_model, generate, providers
+from .services.answers import close_model, explain_clause, generate, providers
 from .services.comparison import compare
 from .services.documents import MAX_FILE, extract, passages
+from .services.reading import build_reading
 from .services.verification import verify
 from .services.web import check, public_query
 
@@ -45,14 +46,15 @@ async def lifespan(app):
         doc.update(detect(doc["pages"][0], doc["title"]))
         if doc["topic"] == "general":
             doc["reason"] = "根据当前文件的原文回答，不套用示例制度。"
-        if not db.get(doc["id"]):
+        stored = db.get(doc["id"])
+        if stored is None or (stored.get("sample") and stored != doc):
             db.put(doc)
     yield
     get_embedder().close()
     close_model()
 
 
-app = FastAPI(title="ContextAI", version="4.0", lifespan=lifespan)
+app = FastAPI(title="ContextAI", version="4.1", lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
 
@@ -146,7 +148,31 @@ def view(key: str):
         passages=passages(d),
         references=collection(d),
         history=db.history(key),
+        reading=build_reading(d) if d["role"] == "document" and d["topic"] != "api" else None,
     )
+
+
+def reading_point(doc, index):
+    if doc["role"] != "document":
+        raise HTTPException(404, "请先选择要解读的文件。")
+    points = build_reading(doc)["points"]
+    if not 0 <= index < len(points):
+        raise HTTPException(404, "找不到这条内容，请重新打开文件。")
+    point = points[index]
+    for q in point["quotes"]:
+        if not 1 <= q["page"] <= len(doc["pages"]) or q["text"] not in doc["pages"][q["page"] - 1]:
+            raise HTTPException(409, "无法在原文定位这条内容。")
+    return point
+
+
+@app.post("/api/documents/{key}/reading/{index}/explain")
+def expand_reading(key: str, index: int):
+    """Only re-read the evidence on disk. No free-form prompt or cloud fallback."""
+    d = document(key)
+    point = reading_point(d, index)
+    text = "\n".join(q["text"] for q in point["quotes"])
+    explanation = explain_clause(text, d["topic"], point["title"]) if text else None
+    return {"explanation": explanation}
 
 
 @app.post("/api/upload")
@@ -232,6 +258,7 @@ class Ask(BaseModel):
     online: bool = True
     public_terms: str = Field(default="", max_length=100)
     top_k: int = Field(default=6, ge=2, le=10)
+    point: int | None = Field(default=None, ge=0)
 
 
 def follow_up(q):
@@ -248,9 +275,12 @@ def pipeline(req):
     start = time.perf_counter()
     d = document(req.doc_id)
     prior = db.history(req.doc_id, req.session_id)
-    previous = prior[-1]["question"] if prior and follow_up(req.query) else ""
+    point = reading_point(d, req.point) if req.point is not None else None
+    previous = prior[-1]["question"] if prior and point is None and follow_up(req.query) else ""
     # The latest question comes first. History never broadens the selected document or scope.
     query = req.query + (" " + previous[:160] if previous else "")
+    if point and point["title"] not in query:
+        query += " " + point["title"]
     docs, refs = passages(d), collection(d)
     yield dict(
         event="scope",
@@ -267,10 +297,31 @@ def pipeline(req):
                 ranked.append(r)
     own = [r for r in ranked if r["kind"] == "document"]
     extra = [r for r in ranked if r["kind"] != "document"]
-    selected = own[:1] + extra[:1]
+    # When a reader asks about a card, keep that exact passage even if another
+    # clause uses similar words. The passage never becomes the public search query.
+    selected = []
+    if point:
+        for i, quote in enumerate(point["quotes"][:3]):
+            selected.append(
+                dict(
+                    kind="document",
+                    title=d["title"],
+                    page=quote["page"],
+                    id=f"{d['id']}.reading.{req.point}.{i}",
+                    doc_id=d["id"],
+                    text=quote["text"],
+                    topic=d["topic"],
+                    scope=d["scope"],
+                    source=(
+                        f"第 {quote['page']} 页 · " if d["title"].lower().endswith(".pdf") else ""
+                    )
+                    + point["title"],
+                )
+            )
+    selected.extend(extra[:1] if selected else own[:1] + extra[:1])
     # Reserve space for a reference even if the selected document dominates BM25.
     selected.extend(r for r in ranked if r not in selected)
-    hits = selected[: req.top_k]
+    hits = selected[: max(req.top_k, len(point["quotes"]) + 1 if point else 0)]
     if d["topic"] == "lease" and own and re.search(r"押金|按金|deposit", query, re.I):
         header = next(
             (
@@ -320,6 +371,9 @@ def pipeline(req):
         latency_ms=round((time.perf_counter() - start) * 1000),
         retrieval_ms=retrieval_ms,
     )
+    # Separate the reading that prompted this question from the generated reply.
+    if point:
+        result["reading_point"] = dict(index=req.point, title=point["title"])
     db.save_turn(req.doc_id, req.session_id, result)
     yield result
 
@@ -334,7 +388,9 @@ def query(req: Ask):
 
 @app.post("/api/query/stream")
 def stream(req: Ask):
-    document(req.doc_id)
+    d = document(req.doc_id)
+    if req.point is not None:
+        reading_point(d, req.point)
 
     def events():
         try:
