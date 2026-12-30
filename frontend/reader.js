@@ -73,6 +73,9 @@ function readAloud(b) {
   const warn = readerWarning(state.doc)
   if (guide.overview)
     return speak(b, [
+      state.doc.reading.title,
+      state.doc.reading.summary,
+      state.doc.reading.next_step,
       warn,
       ...priorities().map(({ p }) => p.title + '。' + p.brief),
     ])
@@ -80,7 +83,8 @@ function readAloud(b) {
     extra = guide.extras.get(guide.index)
   speak(b, [
     warn,
-    p.title + '。' + p.plain,
+    state.doc.reading.title,
+    p.title + '。' + p.answer,
     extra?.plain,
     '接下来，' + p.action,
     '可以这样问对方。' + p.ask,
@@ -193,7 +197,7 @@ function drawStep(focus = false) {
   if (!$('steps') || !$('readContent').contains($('steps'))) {
     $('readContent').innerHTML = `<div class="detail-head">
     ${points.length > 1 ? btn('overview', ic('prev') + '全部要点', 'secondary') : ''}
-    <p>${esc(d.reading.summary)}</p></div>
+    <p>${esc(d.reading.title)}${d.reading.is_template ? ' · 示范文本，金额和勾选项请对照原件' : ''}</p></div>
     <div class="read-columns">
      <aside class="step-list" aria-label="全部要点"><div class="spread"><b>逐条看</b><span>共 ${points.length} 条</span></div><div id="steps"></div></aside>
      <div id="step" aria-live="polite"></div></div>`
@@ -216,7 +220,7 @@ function drawStep(focus = false) {
  ${btn('pick', ic('list') + '选一条', 'quiet pick')}
  ${btn('speak', ic('speak') + '读给我听', 'quiet', 'id="speak"')}</div>
  <div class="point-title"><h2 tabindex="-1" id="stepTitle">${esc(p.title)}</h2><span id="stepStatus">${stepStatus(p)}</span></div>
- <p class="plain">${esc(p.plain)}</p>
+ <p class="plain">${esc(p.answer)}</p>
  <div class="do-next"><h3>${ic('check')}接下来怎么做</h3><p>${esc(p.action)}</p></div>
  <label class="done-line"><input type="checkbox" id="stepDone" ${guide.checked.has(p.key) ? 'checked' : ''}>这件事我办好了</label>
  <div class="say"><div class="spread"><h3>可以这样问对方</h3>${btn('copyAsk', ic('copy') + '复制', 'quiet')}</div><p>“${esc(p.ask)}”</p></div>

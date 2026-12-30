@@ -217,3 +217,19 @@ def test_actions_come_from_this_notice_only():
     assert all(q["page"] == 1 for q in point["quotes"])
     point = read("周一上午停水。\n\n## 其他事项\n请联系快递员。", topic="general")["points"][0]
     assert not any(word in point["action"] for word in ("储备", "物业", "快递", "联系"))
+
+
+@pytest.mark.parametrize(
+    ("doc_id", "fact", "action"),
+    [
+        ("service-notice", "预计下午3点恢复供水", "储备生活用水"),
+        ("lease-bj", "3个工作日内退余款", "付款后保留凭证"),
+        ("travel-hk", "暂缺酒店结账单", "向酒店补要"),
+        ("warranty-plus", "检测还没结束", "购买凭证"),
+    ],
+)
+def test_overview_leads_with_the_document_facts_and_an_action(doc_id, fact, action):
+    doc = next(row for row in examples() if row["id"] == doc_id)
+    reading = read(doc["text"], topic=doc["topic"])
+    assert fact in reading["summary"] and action in reading["next_step"]
+    assert all(p["answer"] and p["action"] for p in reading["points"])

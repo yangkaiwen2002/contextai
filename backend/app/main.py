@@ -27,8 +27,10 @@ from .services.answers import (
     explicit_scope,
     generate,
     providers,
+    retrieval_text,
 )
 from .services.comparison import compare
+from .services.document_review import render_review, review_questions
 from .services.documents import MAX_FILE, extract_with_info, ocr_available, passages
 from .services.reading import build_reading
 from .services.verification import verify
@@ -275,7 +277,7 @@ class Ask(BaseModel):
 def follow_up(q):
     return bool(
         re.search(
-            r"^(那|那么|如果|还要|需要|再|它|这项|还有|具体|为什么|what about|and |how about|what if)|(?:they|this|that|those|it)\b|呢[？?]?$",
+            r"^(那|那么|如果|还要|需要|再|它|这项|还有|具体|为什么|what about|and |how about|what if)|\b(?:they|this|that|those|it)\b|呢[？?]?$",
             q,
             re.I,
         )
@@ -295,14 +297,66 @@ def pipeline(req):
     previous = last["question"] if last and same_context and follow_up(req.query) else ""
     # Apply source restrictions before any search, including progress events.
     requested = explicit_scope(req.query)
-    scope = "document" if req.document_only else requested
+    # The browser submits the toggle on every turn, but API clients may omit it.
+    # Never broaden a file-only session silently when that happens.
+    file_only = req.document_only or (
+        "document_only" not in req.model_fields_set
+        and last.get("source_scope") in ("document", "conflict")
+    )
+    scope = "document" if file_only else requested
     online = req.online and scope not in ("knowledge", "document") and not excludes_web(req.query)
     if requested and scope != requested:
         scope = "conflict"
-    if scope and last.get("source_scope") != scope:
+    if last.get("source_scope", "all") != (scope or "all"):
         previous = ""
+    # Multi-part checklists are resolved from the located clauses as a unit.
+    # This avoids losing later questions to top-k truncation or a model timeout.
+    if scope in (None, "document") and not req.public_terms:
+        review = review_questions(d, req.query, last.get("review_items", []) if previous else [])
+        if review:
+            sources = review["sources"]
+            elapsed = round((time.perf_counter() - start) * 1000)
+            web = dict(status="off", results=[], query="", note="本次按文件逐项核对，未搜索网页。")
+            counts = dict(doc_count=len(sources), ref_count=0, search_query=req.query)
+            yield dict(event="scope", reason=d["reason"], **counts)
+            yield dict(
+                event="retrieved",
+                method="document_review",
+                sources=sources,
+                public_query="",
+                retrieval_ms=elapsed,
+            )
+            yield dict(event="evidence", method="document_review", sources=sources, web=web)
+            claims = [
+                dict(text=item["answer"], source=item["sources"][0], sources=item["sources"])
+                for item in review["review_items"]
+                if item["sources"]
+            ]
+            result = dict(
+                event="answer",
+                method="document_review",
+                session_id=req.session_id,
+                question=req.query,
+                source_scope=scope or "all",
+                answer=render_review(review),
+                claims=claims,
+                comparisons=[],
+                web=web,
+                provider=req.provider,
+                mode=req.mode,
+                call=None,
+                status="answered",
+                latency_ms=elapsed,
+                retrieval_ms=elapsed,
+                **counts,
+                **review,
+            )
+            db.save_turn(req.doc_id, req.session_id, result)
+            yield result
+            return
     # The latest question comes first. History never broadens the selected document or scope.
-    query = req.query + (" " + previous[:160] if previous else "")
+    question = retrieval_text(req.query)
+    query = question + (" " + retrieval_text(previous)[:160] if previous else "")
     if point and point["title"] not in query:
         query += " " + point["title"]
     docs = passages(d) if scope in (None, "document") else []
@@ -316,7 +370,11 @@ def pipeline(req):
     )
     search_start = time.perf_counter()
     ranked = search(query, docs + refs, req.mode, get_embedder(), limit=req.top_k + 5)
-    if re.search(r"概括|摘要|总结|主要内容|summari[sz]e|overview|这份文件.*什么", req.query, re.I):
+    if re.search(
+        r"概括|摘要|总结|主要内容|留意什么|summari[sz]e|overview|这份文件(?:主要)?(?:讲|说|写|介绍)(?:了|的是)?什么",
+        question,
+        re.I,
+    ):
         for r in docs[:3]:
             if not any(h["id"] == r["id"] for h in ranked):
                 ranked.append(r)
@@ -377,6 +435,12 @@ def pipeline(req):
             if re.search("[a-zA-Z]", req.query) and not re.search("[一-鿿]", req.query)
             else "没有找到足够依据。请核对文档范围、换个关键词，或补充相关资料。"
         )
+        if scope == "document" and re.search("[一-鿿]", req.query):
+            answer = (
+                "这份文件里没有找到能确定答案的内容。请核对签字版和补充条款，或把相关页面一起上传。"
+                if d["topic"] == "lease"
+                else "这份文件里没有找到能回答这一问的内容。请核对原件，或上传写有相关说明的页面。"
+            )
         if scope == "conflict":
             answer = "您选了只看文件，但问题要求查其他资料。请更改资料范围后再问。"
     result = dict(

@@ -663,6 +663,74 @@ def _notice_actions(point, selected, clauses, pages):
         point["action"] = "".join(actions)
 
 
+def _prioritize(point):
+    """State the consequence first; keep practical suggestions separate from facts."""
+    key, brief = point["key"], point["brief"]
+    detail = point["plain"]
+    if key == "rent" and "房租金额留空" in brief:
+        detail = (
+            "房租金额没填。现在算不出第一次该交多少，也不能确定这笔钱管到哪天、以后最迟哪天交。"
+        )
+        point["action"] = "请出租方写清每期金额、起止日期和最晚交租日。"
+    elif key == "deposit" and point["status"] == "open":
+        if "几天内退还要看选了哪项" in detail:
+            detail = detail.replace("几天内退还要看选了哪项。", "还看不出最晚哪天退。")
+            point["action"] = "请对方写明退款期限，扣钱时逐项列明金额、理由并附凭证。"
+    elif key == "exit" and "通知期限和赔偿比例都没填" in brief:
+        detail = detail.replace(
+            "提前几天、按月租的多少赔，都留了空。",
+            "提前几天、按月租的多少赔都没填，暂时算不出还要付或能退多少钱。",
+        )
+        point["action"] = "让对方按搬走日期列出剩余租金、违约金、押金扣款和应退余额。"
+    elif key == "notice" and point["status"] == "stated":
+        detail = brief
+        if "其他楼栋不受影响" in point["plain"] and "其他楼栋" not in brief:
+            detail += "其他楼栋不受影响。"
+    elif key == "coverage" and "检测还没结束" in brief:
+        detail = "维修点还没完成检测，暂时不能确定能否免费修。"
+        point["action"] = "带上购买凭证，请维修点写明检测结果、保修范围和可能收取的费用。"
+    elif key == "expense" and "未申请超标审批" in brief:
+        detail = brief + "实际花费不等于能报销的金额。"
+    elif key == "evidence" and "暂缺酒店结账单" in brief:
+        detail = brief
+        point["action"] = "向酒店补要结账单，再和付款记录一起交给财务核对。"
+    elif key == "warranty" and "保修期限待确认" in brief:
+        detail = brief + "只凭签收日期不能确定保修到哪天。"
+    elif point["status"] == "check" and not brief.startswith("请确认"):
+        detail = brief
+    point["answer"] = detail
+
+
+def _summary(topic, label, points, template):
+    """Use the same evidence-backed reading for the overview and its detailed cards."""
+    by_key = {p["key"]: p for p in points}
+    if not points:
+        return label, "没有读出足够的文字。", "请核对原件，或换一份文字清晰的文件。"
+    if "notice" in by_key:
+        notice = by_key["notice"]
+        event = re.search(r"停水|停电|停气|封路|暂停服务", notice["brief"])
+        return (event[0] if event else "服务变动") + "通知", notice["brief"], notice["action"]
+    if topic == "lease" and "rent" in by_key and "deposit" in by_key:
+        rent, deposit = by_key["rent"], by_key["deposit"]
+        if "房租金额留空" in rent["brief"] and "押金金额留空" in deposit["brief"]:
+            result = "房租和押金还没填，暂时算不出第一次要交多少钱。"
+            action = "请对方写清房租、押金、每次交租的日期和退押金的期限。"
+        else:
+            result = rent["brief"] + deposit["brief"]
+            action = rent["action"]
+    elif topic == "warranty" and "coverage" in by_key:
+        coverage = by_key["coverage"]
+        result, action = coverage["brief"], coverage["action"]
+    elif topic == "travel" and "expense" in by_key and "evidence" in by_key:
+        expense, evidence = by_key["expense"], by_key["evidence"]
+        result = expense["brief"] + evidence["brief"]
+        action = evidence["action"] if "暂缺" in evidence["brief"] else expense["action"]
+    else:
+        lead = next((p for p in points if p["status"] == "open"), points[0])
+        result, action = lead["brief"], lead["action"]
+    return label, ("这是示范文本。" if template else "") + result, action
+
+
 def build_reading(doc):
     """Map a document to a short, ordered list without sending the file anywhere."""
     pages = doc["pages"]
@@ -720,17 +788,17 @@ def build_reading(doc):
         empty = [str(i) for i, p in enumerate(pages, 1) if not p.strip()]
         which = "第 " + "、".join(empty) + " 页" if len(empty) <= 4 else "有些页面"
         review.append(which + "没有读出文字。请翻看原件，检查是否还有图片、印章或手写内容。")
-    template = re.search(r"示范文本|空白合同|合同范本|合同样本", normalize("".join(pages)[:500]))
-    if blank and template:
-        summary = (
-            "这是示范文本。请先核对金额、日期和勾选项。印在纸上的备选数字，不一定是双方说好的数字。"
-        )
-    elif points:
-        summary = (
-            "先弄清"
-            + "，再看".join(p["title"] for p in points[:2])
-            + "。每一项都可以对照文件原文。"
-        )
-    else:
-        summary = "没有读出足够的文字。请核对原件，或换一份文字清晰的文件。"
-    return dict(title=label + "，先看这些要点", summary=summary, points=points, review=review)
+    template = bool(
+        re.search(r"示范文本|空白合同|合同范本|合同样本", normalize("".join(pages)[:500]))
+    )
+    for point in points:
+        _prioritize(point)
+    title, summary, next_step = _summary(topic, label, points, template)
+    return dict(
+        title=title,
+        summary=summary,
+        next_step=next_step,
+        is_template=template,
+        points=points,
+        review=review,
+    )

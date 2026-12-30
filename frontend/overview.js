@@ -41,7 +41,7 @@ function readerWarning(d) {
       ? '有些文字从图片识别，请拿原件核对数字和勾选项。'
       : '') +
     (d.sample ? '这是虚构示例。' : '') +
-    (d.reading.summary.includes('示范文本') ? d.reading.summary : '') +
+    (d.reading.is_template ? '这是示范文本。' : '') +
     d.reading.review.filter((v) => v.includes('没有读出文字')).join('')
   )
 }
@@ -51,14 +51,9 @@ function overview() {
   guide.overview = true
   const items = priorities()
   const left = items.filter(({ p }) => !guide.checked.has(p.key))
-  const confirm = left.filter(({ p }) => p.status !== 'stated')
   const top = items.slice(0, 3),
     other = items.slice(3)
-  const heading = left.length
-    ? confirm.length
-      ? '这些地方，先问清楚'
-      : '先看这几件事'
-    : '清单里的事都已勾选'
+  const heading = r.summary
   const row = ({ p, i }) =>
     stepButton(
       i,
@@ -66,19 +61,15 @@ function overview() {
  <span class="overview-main"><strong>${esc(p.title)}</strong>${stepStatus(p)}<span>${esc(p.brief)}</span></span>${ic('arrow')}`,
       'overview-row',
     )
-  const intro = r.summary.includes('示范文本')
-    ? r.summary
-    : confirm.length
-      ? `文件里有 ${confirm.length} 项还要核对。点开一条，就能看原文和下一步怎么做。`
-      : '点开一条，就能看原文和下一步怎么做。'
   const next = left.length ? left.slice(0, 3) : items.slice(0, 3)
   const issue = r.review
     .filter((t) => t.includes('没有读出文字') || t.includes('没找到明确'))
     .join(' ')
   $('readContent').innerHTML = `<section class="overview">
-  <div class="overview-head"><h1 id="overviewTitle" tabindex="-1">${heading}</h1>
+  <div class="overview-head"><b>${esc(r.title)} · 共 ${items.length} 个要点</b>
     ${btn('speak', ic('speak') + '读给我听', 'quiet', 'id="speak"')}</div>
-  <p class="overview-intro">${esc(intro)}</p>
+  <h1 id="overviewTitle" tabindex="-1">${esc(heading)}</h1>
+  <p class="overview-intro"><b>下一步</b>　${esc(r.next_step)}</p>
   ${issue ? `<p class="missing-text">${esc(issue)}</p>` : ''}
   <div class="overview-grid"><div>
     <div class="overview-rows">${top.map(row).join('')}</div>

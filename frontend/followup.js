@@ -64,7 +64,7 @@ function restoreContext() {
   if (last?.source_scope === 'document' || last?.source_scope === 'conflict') {
     state.documentOnly = true
     state.online = false
-  } else if (last && last.web?.status === 'off') {
+  } else if (last && !last.review_items && last.web?.status === 'off') {
     state.online = false
   }
   drawPinned()
@@ -105,6 +105,11 @@ function askPoint(text = '') {
 function readAnswer(b) {
   const t = active()
   if (!t) return
+  if (t.review_items)
+    return speak(b, [
+      t.review_summary,
+      ...t.review_items.flatMap((x) => [x.title, x.answer, x.action]),
+    ])
   const lines = t.claims.map(
     (c) => originLabel[t.sources[c.source - 1].kind] + '。' + c.text,
   )
@@ -145,7 +150,7 @@ function showPointResult(t) {
     `<div class="short-reply">
  <div class="spread"><strong>${t.source_scope === 'document' ? '只看这份文件' : '您的问题'}</strong>
  ${btn('listenAnswer', ic('speak') + '读给我听', 'quiet')}</div><p class="reader-question">${esc(t.question)}</p>
- ${response || `<p>${esc(t.answer)}</p>`}
+ ${t.review_items ? reviewHTML(t, null) : response || `<p>${esc(t.answer)}</p>`}
  ${(t.comparisons || []).map((x) => `<p class="compare">${esc(x.text)}</p>`).join('')}
  <div class="sticky-actions">
  ${btn('talkHistory', '完整对话和来源', 'quiet')}${btn('morePoint', '继续问这一条', 'primary')}</div></div>`,

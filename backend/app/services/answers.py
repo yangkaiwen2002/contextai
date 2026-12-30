@@ -381,8 +381,10 @@ def checked_claims(answer, rows, query=""):
         if not text or len(text) > 600 or re.search(r"https?://", text):
             continue
 
+        # A filename, routing label or publication date is not evidence for
+        # a deadline or amount. The user can inspect the cited passage itself.
         if not _keeps_conditions(source["text"], text) or not _numbers(text) <= _numbers(
-            source["text"] + " " + source["title"] + " " + source["scope"]
+            source["text"]
         ):
             continue
         if source.get("topic") == "lease" and re.search(r"[一-鿿]", source["text"]):
@@ -397,19 +399,20 @@ def checked_claims(answer, rows, query=""):
 _ONLY_ZH = re.compile(
     r"(?:只|仅)(?:能|想|需要|需)?(?:根据|依据|按照?|参考|引用|用|使用|看|读|凭|采信|从|查阅?|限于|以)\s*"
     r"(?:(?P<document>(?:我?上传的?|当前|这份|这个|该|本|我的|所附的?){0,3}"
-    r"(?:合同|协议|租约|文件|文档|档案|材料|条款|原文|附件)(?:的?原文)?)|"
+    r"\s*(?:(?:(?:住房|房屋)?租赁|租房|劳动|服务)?(?:合同|协议)|租约|文件|文档|档案|材料|"
+    r"条款|原文|附件|pdf)(?:的?原文)?)|"
     r"(?P<knowledge>(?:我的|本地|已有)?知识库)|"
     r"(?P<web>(?:(?P<label>[a-z][a-z0-9.-]{1,60})\s*)?"
     r"(?:的|中文|英文|官方|公开){0,3}(?:网页|网站|联网|网络|网上|互联网)(?:搜索|原文|资料)?))"
 )
 _EN_SOURCE = (
     r"(?:(?:this|the|my|our|selected|attached|uploaded|current|original|local)\s+){0,4}"
-    r"(?:(?P<document>document|file|contract|lease|agreement|attachment|text|pdf)|"
+    r"(?:(?P<document>(?:rental\s+|residential\s+)?(?:document|file|contract|lease(?:\s+agreement)?|agreement|attachment|text|pdf))|"
     r"(?P<knowledge>knowledge\s*base|library)|"
     r"(?P<web>web(?:site|page)?|internet|online\s+sources?))\b"
 )
 _ONLY_EN = re.compile(
-    r"\b(?:(?:only|solely|exclusively)\s+(?:(?:use|cite|read|consult|search|refer to|from)\s+)?"
+    r"\b(?:(?:only|solely|exclusively)\s+(?:(?:use|cite|read|consult|search|refer to|look at|from)\s+)?"
     r"|(?:use|cite|read|consult|search|from|based|rely)\s+(?:only|solely|exclusively)\s+(?:on\s+)?)"
     + _EN_SOURCE
 )
@@ -428,8 +431,8 @@ _OTHER_SOURCE = re.compile(
     r"(?P<external>官方资料|法规|法律|当地规定|\blaws?\b)"
 )
 _SCOPE_VARIANTS = str.maketrans(
-    "僅據這檔網頁庫識傳約條憑讀參從個當協議資與結",
-    "仅据这档网页库识传约条凭读参从个当协议资与结",
+    "僅據這檔網頁庫識傳約條憑讀參從個當協議資與結賃勞務",
+    "仅据这档网页库识传约条凭读参从个当协议资与结赁劳务",
 )
 
 
@@ -456,6 +459,16 @@ def explicit_scope(query: str) -> str | None:
     return match.lastgroup if match else None
 
 
+def retrieval_text(query: str) -> str:
+    """A source instruction like 'only use the lease' is not a topical match."""
+    match = _scope_request(query)
+    if not match:
+        return query
+    # Use the same normalized string as the regex (NFKC may change its length).
+    text = match.string
+    return (text[: match.start()] + " " + text[match.end() :]).strip(" ,。:;、?!")
+
+
 def excludes_web(query: str) -> bool:
     q = unicodedata.normalize("NFKC", query).lower().translate(_SCOPE_VARIANTS)
     return bool(
@@ -473,10 +486,20 @@ def allowed_sources(query: str, rows) -> list[dict]:
     return [row for _, row in _requested_sources(query, rows)]
 
 
+_DEMO_NOTICE = re.compile(
+    r"(?:(?:此为)?虚构[^，。,]{0,8}[，,])?仅供演示[。.]?|fictional example for clause review\.?",
+    re.I,
+)
+
+
 def _requested_sources(query, rows):
     """Keep the original citation numbers when the user explicitly limits evidence."""
     match = _scope_request(query)
+    include_notice = re.search(r"虚构|演示|示例|真实|fictional|demo|example|real\b", query, re.I)
     for index, row in enumerate(rows, 1):
+        # A standalone sample disclaimer is not a fact about contract terms.
+        if not include_notice and _DEMO_NOTICE.fullmatch(row["text"].strip()):
+            continue
         if not match:
             yield index, row
         elif match["document"] and row["kind"] == "document":

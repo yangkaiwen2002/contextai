@@ -281,7 +281,6 @@ async function selectDoc(id, chat = false) {
   drawList()
   modelUI()
   drawTitle()
-  renderFeed()
   evidence()
   if (d.reading?.points?.length && !chat)
     return openReading(
@@ -289,6 +288,7 @@ async function selectDoc(id, chat = false) {
       location.hash === opened?.[0] && opened[2] ? Number(opened[2]) - 1 : null,
     )
   page('chat')
+  renderFeed()
 }
 function drawTitle() {
   let d = state.doc
@@ -327,7 +327,16 @@ function renderFeed() {
      ),
    )
    .join('')}</div></div>`
-  if (state.turns.length) $('feed').scrollTop = $('feed').scrollHeight
+  if (state.turns.length) {
+    const feed = $('feed')
+    const latest = feed.querySelector('.turn:last-child .review-answer')
+    feed.scrollTop = latest
+      ? feed.scrollTop +
+        latest.getBoundingClientRect().top -
+        feed.getBoundingClientRect().top -
+        56
+      : feed.scrollHeight
+  }
 }
 function cite(n, i) {
   return btn(
@@ -337,9 +346,40 @@ function cite(n, i) {
     `data-i="${i}" data-n="${n - 1}" aria-label="查看引用 ${n}"`,
   )
 }
+function reviewHTML(turn, index) {
+  const sources = (item) =>
+    item.sources
+      .map((n) => {
+        const s = turn.sources[n - 1]
+        const label = s.title.toLowerCase().endsWith('.pdf')
+          ? '第 ' + s.page + ' 页'
+          : '原文'
+        if (index === null) return inlineSource(s)
+        return btn(
+          'cite',
+          ic('handbook') + esc(label) + ' [' + n + ']',
+          'review-quote',
+          `data-i="${index}" data-n="${n - 1}" aria-label="查看${label}引用 ${n}"`,
+        )
+      })
+      .join('')
+  return `<div class="review-answer"><h3>${esc(turn.review_summary)}</h3>${turn.review_items
+    .map(
+      (item, k) => `
+    <section><h4>${k + 1}. ${esc(item.title)}</h4>
+    <p>${esc(item.answer)}</p>
+    <p class="review-action"><b>下一步</b>${esc(item.action)}</p>
+    <div class="review-sources">${sources(item)}</div></section>`,
+    )
+    .join('')}</div>`
+}
+function linkedSource(turn, n) {
+  return turn.claims.some((c) => c.source === n || c.sources?.includes(n))
+}
 function turnHTML(t, i) {
-  const model =
-    t.call?.model || (t.status === 'excerpt' ? '原文摘录' : '检索结果')
+  const model = t.review_items
+    ? '逐项核对原文 · 未调用模型'
+    : t.call?.model || (t.status === 'excerpt' ? '原文摘录' : '检索结果')
   const comparison = (t.comparisons || [])
     .map(
       (x) =>
@@ -370,7 +410,7 @@ function turnHTML(t, i) {
       : ''
   return `<article class="turn"><div class="ask">${esc(t.question)}</div><div class="answername"><img src="/mark.svg" alt="">ContextAI <small>${esc(model)}</small></div>
  ${context}
- ${t.claims.length ? t.claims.map((c, j) => `${j === 0 || t.sources[t.claims[j - 1].source - 1].kind !== t.sources[c.source - 1].kind ? '<b class="claim-from">' + from(t.sources[c.source - 1]) + '</b>' : ''}<p>${esc(c.text)}${cite(c.source, i)}</p>`).join('') : `<p>${esc(t.answer)}</p>`}
+ ${t.review_items ? reviewHTML(t, i) : t.claims.length ? t.claims.map((c, j) => `${j === 0 || t.sources[t.claims[j - 1].source - 1].kind !== t.sources[c.source - 1].kind ? '<b class="claim-from">' + from(t.sources[c.source - 1]) + '</b>' : ''}<p>${esc(c.text)}${cite(c.source, i)}</p>`).join('') : `<p>${esc(t.answer)}</p>`}
  ${comparison}
  <div class="line">${btn('turn', ic('books') + '查看资料', 'textbtn', `data-i="${i}"`)}
  ${btn('process', ic('layers') + '检索过程', 'textbtn', `data-i="${i}"`)}
@@ -432,12 +472,25 @@ function evidence(t = active()) {
           `${t.doc_count} 个文档片段 + ${t.ref_count} 条参考资料 · ${t.retrieval_ms} ms`,
         ],
       ]
-      if (t.mode !== 'keyword')
+      if (t.review_items)
+        steps = [
+          [
+            '逐项核对原文',
+            t.review_items.length +
+              ' 项问题，' +
+              t.sources.length +
+              ' 段原文 · ' +
+              t.retrieval_ms +
+              ' ms',
+          ],
+          ['资料范围', '只用这份文件。没有联网或调用生成模型。'],
+        ]
+      if (!t.review_items && t.mode !== 'keyword')
         steps.push([
           state.ws.embedding.name,
           `${state.ws.embedding.dimension} 维 · 余弦相似度`,
         ])
-      if (t.mode === 'hybrid')
+      if (!t.review_items && t.mode === 'hybrid')
         steps.push([
           'RRF 合并排序',
           '按两路名次的倒数相加，k = 60。优先保留文件和参考资料各一条。',
@@ -452,7 +505,7 @@ function evidence(t = active()) {
           t.call.model,
           `输入 ${t.call.input_tokens} / 输出 ${t.call.output_tokens} tokens · ${t.call.duration_ms} ms · 过滤 ${t.call.rejected} 条无效引用或数字`,
         ])
-      else
+      else if (!t.review_items)
         steps.push([
           '未调用生成模型',
           t.status === 'excerpt' ? '只展示原文。' : '没有可用依据。',
@@ -486,7 +539,7 @@ function evidence(t = active()) {
         ? t.sources
             .map(
               (r, i) =>
-                (t.claims.some((c) => c.source === i + 1)
+                (linkedSource(t, i + 1)
                   ? '<span class="used">回答引用了这条</span>'
                   : '') + sourceCard(r, i),
             )
@@ -577,13 +630,15 @@ async function ask(q, point = null, progress = null) {
             `正在检索 ${x.doc_count} 个片段和 ${x.ref_count} 条参考资料…`
         if (x.event === 'retrieved' || x.event === 'evidence') {
           $('stage').textContent =
-            x.event === 'retrieved' && x.public_query
-              ? '正在搜索并核对原文 · ' + x.public_query
-              : form.provider === 'extract'
-                ? '正在摘录原文…'
-                : '正在用 ' +
-                  state.ws.providers[form.provider].name +
-                  ' 生成回答…'
+            x.method === 'document_review'
+              ? '正在逐项核对原文…'
+              : x.event === 'retrieved' && x.public_query
+                ? '正在搜索并核对原文 · ' + x.public_query
+                : form.provider === 'extract'
+                  ? '正在摘录原文…'
+                  : '正在用 ' +
+                    state.ws.providers[form.provider].name +
+                    ' 生成回答…'
           $('evidence').innerHTML =
             '<div class="headrow">检索到的资料</div>' +
             x.sources.map((r, i) => sourceCard(r, i, 'pending')).join('')
@@ -597,7 +652,8 @@ async function ask(q, point = null, progress = null) {
         if (x.event === 'answer') {
           state.turns.push(x)
           if (x.source_scope === 'document') setChoice('file')
-          else if (x.web.status === 'off' && form.online) setChoice('local')
+          else if (!x.review_items && x.web.status === 'off' && form.online)
+            setChoice('local')
           else drawPinned()
           d.history.push(x)
           state.active = state.turns.length - 1
@@ -976,7 +1032,7 @@ async function action(b) {
             (x) => x.text + ' [' + x.sources.join(', ') + ']',
           ),
           ...t.sources.flatMap((r, k) =>
-            t.claims.some((c) => c.source === k + 1) ||
+            linkedSource(t, k + 1) ||
             (t.comparisons || []).some((c) => c.sources.includes(k + 1))
               ? [`[${k + 1}] ${r.title} · ${r.source} ${r.url || ''}`]
               : [],

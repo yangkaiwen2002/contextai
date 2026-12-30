@@ -190,6 +190,11 @@ def test_comparison_preserves_the_balance_even_when_rent_is_refunded_too(local):
     "query,scope",
     [
         ("只看这份合同，房租多少？", "document"),
+        ("只看这份租赁合同，房东允许租客养猫吗？", "document"),
+        ("只用这份 PDF 核对空白项。", "document"),
+        ("僅根據這份住房租賃合同，房租多少？", "document"),
+        ("Only use this rental agreement.", "document"),
+        ("Only look at the lease.", "document"),
         ("只根据原文回答。", "document"),
         ("只按文件，哪天能拿钥匙？", "document"),
         ("不要查网络只看合同", "document"),
@@ -265,3 +270,13 @@ def test_placeholder_is_not_a_promised_refund_deadline(local):
     local({"claims": [dict(source=1, text=agreed)]})
     claims, _ = answers.generate("local", "要等几天？", "", [row("document", agreed)])
     assert claims[0]["text"] == agreed
+
+
+def test_sample_footer_cannot_stand_in_for_a_substantive_answer(local):
+    notices = [row("document", "虚构合同，仅供演示。")]
+    model_reply = {"text": "这份文件写的是：虚构合同，仅供演示。", "source": 1}
+    local({"claims": [model_reply]})
+    rows = notices + [row("document", "仅作住宅使用。")]
+    assert answers.generate("local", "房东允许租客养猫吗？", "", rows)[0] == []
+    assert answers.generate("extract", "养猫", "", notices) == ([], None)
+    assert answers.generate("local", "这是虚构合同吗？", "", rows)[0] == [model_reply]
